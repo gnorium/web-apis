@@ -26,7 +26,7 @@
 
   /// The File API's `File`: a `Blob` with the name it had on the reader's
   /// device.
-  public final class File: Blob {
+  public final class File: Blob, @unchecked Sendable {
     /// Its name, without a path.
     public var name: String {
       blobString(id) { file_getName($0, $1, $2) }
