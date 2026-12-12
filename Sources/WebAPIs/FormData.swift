@@ -4,9 +4,9 @@ import WebTypes
   import EmbeddedSwiftUtilities
 
   /// The XMLHttpRequest standard's `FormData`: name–value entries, a value
-  /// text or a file, held by the page (a handle into the loader's element
-  /// table, as a `Blob` is). `fetch` sends it as `multipart/form-data`.
-  public struct FormData: Sendable {
+  /// text or a file, held by the page in `domObjects` and released on `deinit`.
+  /// `fetch` sends it as `multipart/form-data`.
+  public final class FormData: @unchecked Sendable {
     let handle: Int32
 
     /// `new FormData()`: no entries.
@@ -18,6 +18,12 @@ import WebTypes
     /// them.
     public init(_ form: DOM.Element) {
       self.handle = formData_new(Int32(form.id))
+    }
+
+    deinit {
+      if handle > 0 {
+        domObject_release(handle)
+      }
     }
 
     /// `append(name, value)`: a text entry.
@@ -37,24 +43,32 @@ import WebTypes
     public func append(_ name: String, _ blob: Blob) {
       var nameBuffer = Array(name.utf8)
       nameBuffer.withUnsafeMutableBufferPointer { namePointer in
-        formData_appendBlob(handle, namePointer.baseAddress, Int32(namePointer.count), blob.id)
+        withExtendedLifetime(blob) {
+          formData_appendBlob(handle, namePointer.baseAddress, Int32(namePointer.count), blob.id)
+        }
       }
     }
 
     /// The text entries as `application/x-www-form-urlencoded`
     /// (`new URLSearchParams(formData).toString()`).
     public func toString() -> String {
-      let bufferSize = 1024 * 16
-      let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: bufferSize)
-      defer { buffer.deallocate() }
-      let len = formData_serialize(handle, buffer, Int32(bufferSize))
-      if len > 0 {
-        let bytes = UnsafeBufferPointer(start: buffer, count: Int(len)).map {
-          UInt8(bitPattern: $0)
+      var capacity = 1024 * 16
+      while true {
+        let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: capacity)
+        defer { buffer.deallocate() }
+        let len = formData_serialize(handle, buffer, Int32(capacity))
+        if len < 0 {
+          capacity = Int(-len)
+          continue
         }
-        return String(decoding: bytes, as: UTF8.self)
+        if len > 0 {
+          let bytes = UnsafeBufferPointer(start: buffer, count: Int(len)).map {
+            UInt8(bitPattern: $0)
+          }
+          return String(decoding: bytes, as: UTF8.self)
+        }
+        return ""
       }
-      return ""
     }
   }
 

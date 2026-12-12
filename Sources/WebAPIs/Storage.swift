@@ -36,29 +36,41 @@
       }
     }
 
-    /// The value kept under `key`, read up to `capacity` bytes (a longer one
-    /// reads cut short, so keep to values that fit).
+    /// The value kept under `key`, growing the buffer automatically when
+    /// longer than the initial `capacity`.
     public func getItem(_ key: String, capacity: Int = 1024) -> String? {
-      var buffer = [UInt8](repeating: 0, count: capacity)
       var keyBuffer = Array(key.utf8)
       keyBuffer.append(0)
       return keyBuffer.withUnsafeBufferPointer { keyPtr in
         keyPtr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: keyBuffer.count) {
           keyPointer in
-          let len = get(keyPointer, Int32(keyBuffer.count - 1), &buffer, Int32(capacity))
-          return len >= 0 ? String(decoding: buffer[0..<Int(len)], as: UTF8.self) : nil
+          readValue(keyPointer, Int32(keyBuffer.count - 1), initialCapacity: capacity)
         }
       }
     }
 
     public func getItem(_ key: StaticString) -> String? {
-      var buffer = [UInt8](repeating: 0, count: 1024)
       return key.withUTF8Buffer { keyBuffer in
         keyBuffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: keyBuffer.count) {
           keyPointer in
-          let len = get(keyPointer, Int32(keyBuffer.count), &buffer, 1024)
-          return len >= 0 ? String(decoding: buffer[0..<Int(len)], as: UTF8.self) : nil
+          readValue(keyPointer, Int32(keyBuffer.count), initialCapacity: 1024)
         }
+      }
+    }
+
+    private func readValue(
+      _ keyPointer: UnsafePointer<CChar>, _ keyLen: Int32, initialCapacity: Int
+    ) -> String? {
+      var capacity = initialCapacity > 1 ? initialCapacity : 2
+      while true {
+        var buffer = [UInt8](repeating: 0, count: capacity)
+        let len = get(keyPointer, keyLen, &buffer, Int32(capacity))
+        if len == -1 { return nil }
+        if len < -1 {
+          capacity = Int(-len)
+          continue
+        }
+        return String(decoding: buffer[0..<Int(len)], as: UTF8.self)
       }
     }
 

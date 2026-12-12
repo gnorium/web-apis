@@ -1,66 +1,42 @@
 #if CLIENT
   public struct Console: Sendable {
-    public func log(_ message: LogMessage) {
+    private func emit(
+      _ message: LogMessage,
+      using call: (UnsafePointer<CChar>, Int32) -> Void
+    ) {
       if let staticMsg = message.staticMessage {
-        // Use StaticString - pointer is valid in static memory
         staticMsg.withUTF8Buffer { buffer in
-          buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
-            console_log(pointer, Int32(buffer.count))
+          if let base = buffer.baseAddress {
+            base.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
+              call(pointer, Int32(buffer.count))
+            }
+          } else {
+            var empty: CChar = 0
+            call(&empty, 0)
           }
         }
       } else if let runtimeMsg = message.runtimeMessage {
-        // Copy runtime string to WASM memory
-        let bytes: [UInt8] = Array(runtimeMsg.utf8)
-        let len = Int32(bytes.count)
-
-        // Write directly to WASM memory via JSContent
+        var bytes: [UInt8] = Array(runtimeMsg.utf8)
+        bytes.append(0)
+        let len = Int32(bytes.count - 1)
         bytes.withUnsafeBufferPointer { buffer in
           buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
-            console_log(pointer, len)
+            call(pointer, len)
           }
         }
       }
+    }
+
+    public func log(_ message: LogMessage) {
+      emit(message, using: console_log)
     }
 
     public func warn(_ message: LogMessage) {
-      if let staticMsg = message.staticMessage {
-        staticMsg.withUTF8Buffer { buffer in
-          buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
-            console_warn(pointer, Int32(buffer.count))
-          }
-        }
-      } else if let runtimeMsg = message.runtimeMessage {
-        let bytes: [UInt8] = Array(runtimeMsg.utf8)
-        let len = Int32(bytes.count)
-
-        bytes.withUnsafeBufferPointer { buffer in
-          buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
-            console_warn(pointer, len)
-          }
-        }
-      }
+      emit(message, using: console_warn)
     }
 
     public func error(_ message: LogMessage) {
-      if let staticMsg = message.staticMessage {
-        // Use StaticString - pointer is valid in static memory
-        staticMsg.withUTF8Buffer { buffer in
-          buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
-            console_error(pointer, Int32(buffer.count))
-          }
-        }
-      } else if let runtimeMsg = message.runtimeMessage {
-        // Copy runtime string to WASM memory
-        let bytes: [UInt8] = Array(runtimeMsg.utf8)
-        let len = Int32(bytes.count)
-
-        // Write directly to WASM memory via JSContent
-        bytes.withUnsafeBufferPointer { buffer in
-          buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
-            console_error(pointer, len)
-          }
-        }
-      }
+      emit(message, using: console_error)
     }
   }
 

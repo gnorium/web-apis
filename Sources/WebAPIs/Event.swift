@@ -373,6 +373,8 @@
           self = .close
         } else if stringEquals(rawValue, "cancel") {
           self = .cancel
+        } else if stringEquals(rawValue, "wheel") {
+          self = .wheel
         } else {
           return nil
         }
@@ -488,12 +490,11 @@
     public let payload: CallbackString
 
     /// Returns the event detail. For CustomEvents dispatched via the JS bridge,
-    /// this calls event_detail() to retrieve the real .detail from the JS events map.
+    /// this calls event_detail() to retrieve the real .detail from the JS events map
+    /// (preserving an explicit empty string `""` without falling back to the callbackId).
     /// Falls back to the parsed payload string for non-CustomEvent callbacks.
     public var detail: String {
-      // First try the JS bridge—works for CustomEvents stored in the events map
-      let bridgeDetail = payload.detail
-      if !bridgeDetail.isEmpty {
+      if let bridgeDetail = payload.optionalDetail {
         return bridgeDetail
       }
       return parsedDetail
@@ -502,7 +503,8 @@
     public init(detail: String = "", targetID: Int32 = -1) {
       self.parsedDetail = detail
       self.targetID = targetID
-      self.payload = CallbackString(ptr: UnsafePointer<CChar>.init(bitPattern: 0)!, len: 0)
+      let emptyStart = UnsafeRawPointer(StaticString("").utf8Start).assumingMemoryBound(to: CChar.self)
+      self.payload = CallbackString(ptr: emptyStart, len: 0)
     }
 
     public init(payload: CallbackString) {

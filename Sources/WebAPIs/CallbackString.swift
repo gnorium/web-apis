@@ -56,14 +56,27 @@ import WebTypes
       return targetID >= 0 ? DOM.Element(id: targetID) : nil
     }
 
-    public var detail: String {
-      var buffer = [CChar](repeating: 0, count: 4096)
-      let written = event_detail(ptr, Int32(len), &buffer, 4096)
-      if written > 0 {
+    /// Returns the string `detail` of the CustomEvent stored in the JS events map,
+    /// or `nil` when no string detail exists (distinct from `Optional("")` for an
+    /// empty `CustomEvent(detail: "")`). Grows the buffer automatically when truncated.
+    public var optionalDetail: String? {
+      guard len > 0 else { return nil }
+      var capacity = 4096
+      while true {
+        var buffer = [CChar](repeating: 0, count: capacity)
+        let written = event_detail(ptr, Int32(len), &buffer, Int32(capacity))
+        if written == -1 { return nil }
+        if written < -1 {
+          capacity = Int(-written)
+          continue
+        }
         let bytes = buffer.prefix(Int(written)).map { UInt8(bitPattern: $0) }
         return String(decoding: bytes, as: UTF8.self)
       }
-      return ""
+    }
+
+    public var detail: String {
+      optionalDetail ?? ""
     }
 
     public var clientX: Double {

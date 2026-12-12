@@ -3,7 +3,22 @@
 
   /// A wrapper for EventSource (Server-Sent Events)
   public final class EventSource: @unchecked Sendable {
+    private final class CallbackHandles: @unchecked Sendable {
+      var ids: [Int32] = []
+      var released = false
+
+      func releaseAll() {
+        guard !released else { return }
+        released = true
+        for id in ids {
+          CallbackRegistry.unregister(id)
+        }
+        ids.removeAll()
+      }
+    }
+
     private let sseID: Int32
+    private let handles: CallbackHandles
     private var isClosed = false
 
     /// Create an EventSource connection to the given URL
@@ -20,6 +35,9 @@
       onDone: @escaping @Sendable (String) -> Void,
       onError: @escaping @Sendable (String) -> Void
     ) {
+      let handles = CallbackHandles()
+      self.handles = handles
+
       let startCallbackID = CallbackRegistry.register { data in
         onStart(data.toString())
       }
@@ -27,11 +45,16 @@
         onChunk(data.toString())
       }
       let doneCallbackID = CallbackRegistry.register { data in
-        onDone(data.toString())
+        let text = data.toString()
+        handles.releaseAll()
+        onDone(text)
       }
       let errorCallbackID = CallbackRegistry.register { data in
-        onError(data.toString())
+        let text = data.toString()
+        handles.releaseAll()
+        onError(text)
       }
+      handles.ids = [startCallbackID, chunkCallbackID, doneCallbackID, errorCallbackID]
 
       var urlBuffer = Array(url.utf8)
       urlBuffer.append(0)
@@ -54,6 +77,7 @@
       guard !isClosed else { return }
       isClosed = true
       sse_close(sseID)
+      handles.releaseAll()
     }
 
     deinit {

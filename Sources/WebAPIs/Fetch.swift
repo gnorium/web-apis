@@ -75,14 +75,16 @@ import WebTypes
       }()
       var urlBuffer = Array(url.utf8)
       var methodBuffer = Array(options.method.utf8)
-      urlBuffer.withUnsafeMutableBufferPointer { urlPointer in
-        methodBuffer.withUnsafeMutableBufferPointer { methodPointer in
-          headerText.withUnsafeMutableBufferPointer { headerPointer in
-            bodyText.withUnsafeMutableBufferPointer { bodyPointer in
-              window_fetchRequest(
-                urlPointer.baseAddress, Int32(urlPointer.count), methodPointer.baseAddress,
-                Int32(methodPointer.count), headerPointer.baseAddress, Int32(headerPointer.count),
-                hasTextBody, bodyPointer.baseAddress, Int32(bodyPointer.count), formDataHandle, Int32(callbackID))
+      withExtendedLifetime(options) {
+        urlBuffer.withUnsafeMutableBufferPointer { urlPointer in
+          methodBuffer.withUnsafeMutableBufferPointer { methodPointer in
+            headerText.withUnsafeMutableBufferPointer { headerPointer in
+              bodyText.withUnsafeMutableBufferPointer { bodyPointer in
+                window_fetchRequest(
+                  urlPointer.baseAddress, Int32(urlPointer.count), methodPointer.baseAddress,
+                  Int32(methodPointer.count), headerPointer.baseAddress, Int32(headerPointer.count),
+                  hasTextBody, bodyPointer.baseAddress, Int32(bodyPointer.count), formDataHandle, Int32(callbackID))
+              }
             }
           }
         }

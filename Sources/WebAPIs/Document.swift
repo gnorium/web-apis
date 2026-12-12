@@ -6,7 +6,7 @@
 
   public struct Document: Sendable {
     public func fontsReady(_ callback: @escaping @Sendable () -> Void) {
-      let callbackID = CallbackRegistry.register { _ in
+      let callbackID = CallbackRegistry.registerOnce { _ in
         callback()
       }
       document_fontsReady(Int32(callbackID))
@@ -58,12 +58,19 @@
       return buffer.withUnsafeBufferPointer { bufferPtr in
         bufferPtr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) {
           pointer in
-          let maxElements: Int32 = 4096
-          let resultBuffer = UnsafeMutablePointer<Int32>.allocate(capacity: Int(maxElements))
-          defer { resultBuffer.deallocate() }
-          let count = document_querySelectorAll(
-            pointer, Int32(buffer.count - 1), resultBuffer, maxElements)
-          return (0..<count).map { ElementFactory.create(id: resultBuffer[Int($0)]) }
+          var capacity: Int32 = 4096
+          while true {
+            let resultBuffer = UnsafeMutablePointer<Int32>.allocate(capacity: Int(capacity))
+            defer { resultBuffer.deallocate() }
+            let count = document_querySelectorAll(
+              pointer, Int32(buffer.count - 1), resultBuffer, capacity)
+            if count > capacity {
+              capacity = count
+              continue
+            }
+            guard count > 0 else { return [] }
+            return (0..<count).map { ElementFactory.create(id: resultBuffer[Int($0)]) }
+          }
         }
       }
     }
@@ -252,7 +259,9 @@
     }
 
     public func dispatchEvent(_ event: CustomEvent) {
-      document_dispatchCustomEvent(event.pointer)
+      withExtendedLifetime(event) {
+        document_dispatchCustomEvent(event.pointer)
+      }
     }
 
     public func on(_ event: StaticString, _ handler: @escaping @Sendable (Event) -> Void)

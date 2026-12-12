@@ -1,6 +1,7 @@
 #if CLIENT
-  /// CustomEvent wrapper for WASM - creates JavaScript CustomEvent objects
-  public struct CustomEvent {
+  /// CustomEvent wrapper for WASM - creates JavaScript CustomEvent objects.
+  /// Held in `domObjects` and released automatically on `deinit`.
+  public final class CustomEvent: @unchecked Sendable {
     private let eventPointer: Int32
 
     /// An event of `type` carrying `detail`. As the standard's
@@ -30,22 +31,35 @@
       eventPointer = ptr
     }
 
+    deinit {
+      if eventPointer > 0 {
+        domObject_release(eventPointer)
+      }
+    }
+
     public var pointer: Int32 {
       eventPointer
     }
 
     public var detail: String {
-      let bufferSize = 1024 * 4
-      let buffer = UnsafeMutablePointer<CChar>.allocate(capacity: bufferSize)
-      defer { buffer.deallocate() }
-      let len = _getCustomEventDetail(eventPointer, buffer, Int32(bufferSize))
-      if len > 0 {
-        let bytes = UnsafeBufferPointer(start: buffer, count: Int(len)).map {
-          UInt8(bitPattern: $0)
+      var capacity = 4096
+      while true {
+        let buffer = UnsafeMutablePointer<CChar>.allocate(capacity: capacity)
+        defer { buffer.deallocate() }
+        let len = _customEventGetDetail(eventPointer, buffer, Int32(capacity))
+        if len == -1 { return "" }
+        if len < -1 {
+          capacity = Int(-len)
+          continue
         }
-        return String(decoding: bytes, as: UTF8.self)
+        if len > 0 {
+          let bytes = UnsafeBufferPointer(start: buffer, count: Int(len)).map {
+            UInt8(bitPattern: $0)
+          }
+          return String(decoding: bytes, as: UTF8.self)
+        }
+        return ""
       }
-      return ""
     }
   }
 
@@ -53,8 +67,8 @@
   private func _createCustomEvent(_ type: UnsafePointer<CChar>, _ detail: UnsafePointer<CChar>, _ bubbles: Int32)
     -> Int32
 
-  @_extern(wasm, module: "env", name: "getCustomEventDetail")
-  private func _getCustomEventDetail(
+  @_extern(wasm, module: "env", name: "customEvent_getDetail")
+  private func _customEventGetDetail(
     _ eventPointer: Int32, _ buffer: UnsafeMutablePointer<CChar>, _ bufferSize: Int32
   ) -> Int32
 #endif

@@ -2,12 +2,19 @@
   import EmbeddedSwiftUtilities
 
   public final class Location: @unchecked Sendable {
-    public var href: String {
-      get {
-        let bufferSize = 1024 * 4
-        let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: bufferSize)
+    private func readString(
+      initialCapacity: Int,
+      _ fetch: (UnsafeMutablePointer<Int8>, Int32) -> Int32
+    ) -> String {
+      var capacity = initialCapacity > 1 ? initialCapacity : 2
+      while true {
+        let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: capacity)
         defer { buffer.deallocate() }
-        let len = window_getLocationHref(buffer, Int32(bufferSize))
+        let len = fetch(buffer, Int32(capacity))
+        if len < 0 {
+          capacity = Int(-len)
+          continue
+        }
         if len > 0 {
           let bytes = UnsafeBufferPointer(start: buffer, count: Int(len)).map {
             UInt8(bitPattern: $0)
@@ -15,6 +22,12 @@
           return String(decoding: bytes, as: UTF8.self)
         }
         return ""
+      }
+    }
+
+    public var href: String {
+      get {
+        readString(initialCapacity: 1024 * 4, window_getLocationHref)
       }
       set {
         var buffer = Array(newValue.utf8)
@@ -29,31 +42,11 @@
     }
 
     public var pathname: String {
-      let bufferSize = 1024
-      let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: bufferSize)
-      defer { buffer.deallocate() }
-      let len = window_getLocationPathname(buffer, Int32(bufferSize))
-      if len > 0 {
-        let bytes = UnsafeBufferPointer(start: buffer, count: Int(len)).map {
-          UInt8(bitPattern: $0)
-        }
-        return String(decoding: bytes, as: UTF8.self)
-      }
-      return ""
+      readString(initialCapacity: 1024, window_getLocationPathname)
     }
 
     public var search: String {
-      let bufferSize = 1024 * 4
-      let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: bufferSize)
-      defer { buffer.deallocate() }
-      let len = window_getLocationSearch(buffer, Int32(bufferSize))
-      if len > 0 {
-        let bytes = UnsafeBufferPointer(start: buffer, count: Int(len)).map {
-          UInt8(bitPattern: $0)
-        }
-        return String(decoding: bytes, as: UTF8.self)
-      }
-      return ""
+      readString(initialCapacity: 1024 * 4, window_getLocationSearch)
     }
 
     /// `location.hash`: the fragment, with its "#", or "" when there is
@@ -61,17 +54,7 @@
     /// and puts it in the history.
     public var hash: String {
       get {
-        let bufferSize = 1024
-        let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: bufferSize)
-        defer { buffer.deallocate() }
-        let len = window_getLocationHash(buffer, Int32(bufferSize))
-        if len > 0 {
-          let bytes = UnsafeBufferPointer(start: buffer, count: Int(len)).map {
-            UInt8(bitPattern: $0)
-          }
-          return String(decoding: bytes, as: UTF8.self)
-        }
-        return ""
+        readString(initialCapacity: 1024, window_getLocationHash)
       }
       set {
         var buffer = Array(newValue.utf8)

@@ -13,6 +13,12 @@
       self.id = id
     }
 
+    deinit {
+      if id > 0 {
+        domObject_release(id)
+      }
+    }
+
     /// Its size in bytes.
     public var size: Int {
       Int(blob_getSize(id))
@@ -34,8 +40,18 @@
   }
 
   /// The File API's `FileList`: the files a file input holds.
-  public struct FileList: Sendable {
+  public final class FileList: @unchecked Sendable {
     let id: Int32
+
+    init(id: Int32) {
+      self.id = id
+    }
+
+    deinit {
+      if id > 0 {
+        domObject_release(id)
+      }
+    }
 
     /// How many files it holds.
     public var length: Int {

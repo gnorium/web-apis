@@ -158,7 +158,9 @@
     }
 
     public func dispatchEvent(_ event: CustomEvent) {
-      window_dispatchCustomEvent(event.pointer)
+      withExtendedLifetime(event) {
+        window_dispatchCustomEvent(event.pointer)
+      }
     }
     public var location: Location {
       Location()

@@ -80,12 +80,19 @@
       return buffer.withUnsafeBufferPointer { bufferPtr in
         bufferPtr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) {
           pointer in
-          let maxElements: Int32 = 4096
-          let resultBuffer = UnsafeMutablePointer<Int32>.allocate(capacity: Int(maxElements))
-          defer { resultBuffer.deallocate() }
-          let count = element_querySelectorAll(
-            id, pointer, Int32(buffer.count - 1), resultBuffer, maxElements)
-          return (0..<count).map { ElementFactory.create(id: resultBuffer[Int($0)]) }
+          var capacity: Int32 = 4096
+          while true {
+            let resultBuffer = UnsafeMutablePointer<Int32>.allocate(capacity: Int(capacity))
+            defer { resultBuffer.deallocate() }
+            let count = element_querySelectorAll(
+              id, pointer, Int32(buffer.count - 1), resultBuffer, capacity)
+            if count > capacity {
+              capacity = count
+              continue
+            }
+            guard count > 0 else { return [] }
+            return (0..<count).map { ElementFactory.create(id: resultBuffer[Int($0)]) }
+          }
         }
       }
     }
@@ -138,7 +145,9 @@
     }
 
     public func dispatchEvent(_ event: CustomEvent) {
-      element_dispatchCustomEvent(id, event.pointer)
+      withExtendedLifetime(event) {
+        element_dispatchCustomEvent(id, event.pointer)
+      }
     }
 
     public func focus() {
@@ -313,10 +322,17 @@
     }
 
     public var inputValue: String {
-      var buffer = [UInt8](repeating: 0, count: 256)
-      let len = element_getInputValue(Int32(id), &buffer, 256)
-      guard len > 0 else { return "" }
-      return String(decoding: buffer[0..<Int(len)], as: UTF8.self)
+      var capacity = 256
+      while true {
+        var buffer = [UInt8](repeating: 0, count: capacity)
+        let len = element_getInputValue(Int32(id), &buffer, Int32(capacity))
+        if len < 0 {
+          capacity = Int(-len)
+          continue
+        }
+        guard len > 0 else { return "" }
+        return String(decoding: buffer[0..<Int(len)], as: UTF8.self)
+      }
     }
 
     public var href: String {
@@ -466,7 +482,11 @@
         let h = parseDouble(parts[1]) ?? 0
         callback(w, h)
       }
-      return element_observeResize(Int32(id), Int32(callbackID))
+      let handle = element_observeResize(Int32(id), Int32(callbackID))
+      if handle < 0 {
+        CallbackRegistry.unregister(callbackID)
+      }
+      return handle
     }
 
     /// Stops an `observeResize`.
@@ -489,16 +509,21 @@
       }
       var buffer = Array(rootMargin.utf8)
       buffer.append(0)
-      return buffer.withUnsafeBufferPointer { ptr in
+      let handle = buffer.withUnsafeBufferPointer { ptr in
         ptr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
           element_observeIntersection(id, pointer, Int32(buffer.count - 1), Int32(callbackID))
         }
       }
+      if handle < 0 {
+        CallbackRegistry.unregister(callbackID)
+      }
+      return handle
     }
 
     /// Stops an `observeIntersection`.
     public func unobserveIntersection(_ handle: Int32) {
-      element_unobserveIntersection(handle)
+      let callbackID = element_unobserveIntersection(handle)
+      if callbackID >= 0 { CallbackRegistry.unregister(callbackID) }
     }
 
     public func setInnerHTML(_ html: String) {
@@ -753,7 +778,7 @@
   ) -> Int32
 
   @_extern(wasm, module: "env", name: "element_unobserveIntersection")
-  func element_unobserveIntersection(_ handle: Int32)
+  func element_unobserveIntersection(_ handle: Int32) -> Int32
 
   @_extern(wasm, module: "env", name: "element_getInputValue")
   func element_getInputValue(_ elementID: Int32, _ buffer: UnsafeMutablePointer<UInt8>, _ maxLen: Int32) -> Int32

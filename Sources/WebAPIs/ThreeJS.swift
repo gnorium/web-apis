@@ -1,11 +1,13 @@
 #if CLIENT
+  import EmbeddedSwiftUtilities
+
   // MARK: - Three.js WASM Bindings
 
   @_extern(wasm, module: "env", name: "three_loadLibrary")
   private func js_three_loadLibrary(_ callbackID: Int32)
 
   public func three_loadLibrary(callback: @escaping @Sendable (String) -> Void) {
-    let callbackID = CallbackRegistry.register { message in
+    let callbackID = CallbackRegistry.registerOnce { message in
       callback(message.toString())
     }
     js_three_loadLibrary(Int32(callbackID))
@@ -161,9 +163,16 @@
     _ urlPointer: UnsafePointer<CChar>, _ urlLen: Int32, _ callbackID: Int32)
 
   public func three_loadGLTF(_ url: String, callback: @escaping @Sendable (String) -> Void) {
+    final class Slot: @unchecked Sendable { var id: Int32 = -1 }
+    let slot = Slot()
     let callbackID = CallbackRegistry.register { message in
-      callback(message.toString())
+      let str = message.toString()
+      if stringStartsWith(str, "success:") || stringStartsWith(str, "error:") {
+        CallbackRegistry.unregister(slot.id)
+      }
+      callback(str)
     }
+    slot.id = callbackID
     url.withCString { urlPtr in
       js_three_loadGLTF(urlPtr, Int32(url.utf8.count), Int32(callbackID))
     }
@@ -174,9 +183,16 @@
     _ urlPointer: UnsafePointer<CChar>, _ urlLen: Int32, _ callbackID: Int32)
 
   public func three_loadUSDZ(_ url: String, callback: @escaping @Sendable (String) -> Void) {
+    final class Slot: @unchecked Sendable { var id: Int32 = -1 }
+    let slot = Slot()
     let callbackID = CallbackRegistry.register { message in
-      callback(message.toString())
+      let str = message.toString()
+      if stringStartsWith(str, "success:") || stringStartsWith(str, "error:") {
+        CallbackRegistry.unregister(slot.id)
+      }
+      callback(str)
     }
+    slot.id = callbackID
     url.withCString { urlPtr in
       js_three_loadUSDZ(urlPtr, Int32(url.utf8.count), Int32(callbackID))
     }
@@ -254,11 +270,8 @@
   @_extern(wasm, module: "env", name: "three_setMaterialSide")
   public func three_setMaterialSide(_ materialID: Int32, _ side: Int32)
 
-  @_extern(wasm, module: "env", name: "window_devicePixelRatio")
-  private func js_getDevicePixelRatio() -> Float
-
   public func getDevicePixelRatio() -> Float {
-    js_getDevicePixelRatio()
+    Float(window.devicePixelRatio)
   }
 
   // Mouse event helpers
