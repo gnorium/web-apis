@@ -132,15 +132,17 @@
       self.removeEventListener(type.staticString, callbackID)
     }
 
-    public func dispatchEvent(_ event: StaticString) {
+    @discardableResult
+    public func dispatchEvent(_ event: StaticString) -> Bool {
       event.withUTF8Buffer { buffer in
         buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
-          element_dispatchEvent(id, pointer, Int32(buffer.count))
+          element_dispatchEvent(id, pointer, Int32(buffer.count)) != 0
         }
       }
     }
 
-    public func dispatchEvent(_ type: Event.`Type`) {
+    @discardableResult
+    public func dispatchEvent(_ type: Event.`Type`) -> Bool {
       self.dispatchEvent(type.staticString)
     }
 
@@ -615,7 +617,7 @@
 
   @_extern(wasm, module: "env", name: "element_dispatchEvent")
   func element_dispatchEvent(
-    _ elementID: Int32, _ eventPointer: UnsafePointer<CChar>, _ eventLen: Int32)
+    _ elementID: Int32, _ eventPointer: UnsafePointer<CChar>, _ eventLen: Int32) -> Int32
 
   @_extern(wasm, module: "env", name: "element_dispatchCustomEvent")
   func element_dispatchCustomEvent(_ elementID: Int32, _ eventPointer: Int32)

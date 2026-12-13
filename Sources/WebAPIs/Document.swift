@@ -255,10 +255,11 @@
       CallbackRegistry.unregister(callbackID)
     }
 
-    public func dispatchEvent(_ event: StaticString) {
+    @discardableResult
+    public func dispatchEvent(_ event: StaticString) -> Bool {
       event.withUTF8Buffer { buffer in
         buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
-          document_dispatchEvent(pointer, Int32(buffer.count))
+          document_dispatchEvent(pointer, Int32(buffer.count)) != 0
         }
       }
     }
@@ -297,7 +298,7 @@
   func document_removeEventListener(_ eventPointer: UnsafePointer<CChar>, _ eventLen: Int32, _ callbackID: Int32)
 
   @_extern(wasm, module: "env", name: "document_dispatchEvent")
-  func document_dispatchEvent(_ eventPointer: UnsafePointer<CChar>, _ eventLen: Int32)
+  func document_dispatchEvent(_ eventPointer: UnsafePointer<CChar>, _ eventLen: Int32) -> Int32
 
   @_extern(wasm, module: "env", name: "document_dispatchCustomEvent")
   func document_dispatchCustomEvent(_ eventPointer: Int32)

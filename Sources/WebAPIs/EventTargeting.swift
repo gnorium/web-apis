@@ -7,7 +7,8 @@
       passive: Bool?
     ) -> Int32
     func removeEventListener(_ event: StaticString, _ callbackID: Int32)
-    func dispatchEvent(_ event: StaticString)
+    @discardableResult
+    func dispatchEvent(_ event: StaticString) -> Bool
     func dispatchEvent(_ event: CustomEvent)
   }
   public extension EventTargeting {
