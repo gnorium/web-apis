@@ -18,9 +18,12 @@ import WebTypes
         return DOM.Element(id: elementID).getAttribute(attributeName)
       }
       set {
-        guard let value = newValue else { return }
         let kebabCase = camelToKebab(key)
-        let attributeName = "data-\(kebabCase)"
+        let attributeName = stringJoin(["data-", kebabCase], separator: "")
+        guard let value = newValue else {
+          DOM.Element(id: elementID).removeAttribute(attributeName)
+          return
+        }
         var nameBuffer = Array(attributeName.utf8)
         nameBuffer.append(0)
         var valueBuffer = Array(value.utf8)

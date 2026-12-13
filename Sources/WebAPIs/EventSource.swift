@@ -70,13 +70,22 @@
           )
         }
       }
+      if self.sseID < 0 {
+        self.isClosed = true
+        handles.releaseAll()
+        _ = window.setTimeout(0) {
+          onError("Failed to open event source")
+        }
+      }
     }
 
     /// Close the EventSource connection
     public func close() {
       guard !isClosed else { return }
       isClosed = true
-      sse_close(sseID)
+      if sseID >= 0 {
+        sse_close(sseID)
+      }
       handles.releaseAll()
     }
 

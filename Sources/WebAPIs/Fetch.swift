@@ -54,13 +54,16 @@ import WebTypes
         }
         callback(Response(status: status, text: String(decoding: bytes, as: UTF8.self)))
       }
-      // Headers as "name\nvalue\n" pairs.
+      // Headers encoded as a JSON array of [name, value, ...] strings so CR/LF cannot split pairs.
       var headerText: [UInt8] = []
-      for (name, value) in options.headers {
-        headerText.append(contentsOf: name.utf8)
-        headerText.append(10)
-        headerText.append(contentsOf: value.utf8)
-        headerText.append(10)
+      if !options.headers.isEmpty {
+        var encoded: [String] = []
+        encoded.reserveCapacity(options.headers.count * 2)
+        for (name, value) in options.headers {
+          encoded.append(stringJoin(["\"", jsonEscapeString(name), "\""], separator: ""))
+          encoded.append(stringJoin(["\"", jsonEscapeString(value), "\""], separator: ""))
+        }
+        headerText = Array(stringJoin(["[", stringJoin(encoded, separator: ","), "]"], separator: "").utf8)
       }
       var bodyText: [UInt8] = []
       var formDataHandle: Int32 = -1

@@ -21,18 +21,27 @@
       attributeFilter: [String] = [],
       _ callback: @escaping @Sendable () -> Void
     ) -> Int32 {
+      let watchesAttributes = attributes || !attributeFilter.isEmpty
+      guard childList || characterData || watchesAttributes else { return -1 }
       let callbackID = CallbackRegistry.register { _ in callback() }
       var filter: [String] = []
-      for name in attributeFilter { filter.append("\"\(name)\"") }
-      let watchesAttributes = attributes || !attributeFilter.isEmpty
-      var options =
-        "{\"childList\":\(childList ? "true" : "false"),\"subtree\":\(subtree ? "true" : "false")"
-        + ",\"characterData\":\(characterData ? "true" : "false")"
-        + ",\"attributes\":\(watchesAttributes ? "true" : "false")"
-      if !attributeFilter.isEmpty {
-        options += ",\"attributeFilter\":[\(stringJoin(filter, separator: ","))]"
+      filter.reserveCapacity(attributeFilter.count)
+      for name in attributeFilter {
+        filter.append(stringJoin(["\"", jsonEscapeString(name), "\""], separator: ""))
       }
-      options += "}"
+      var parts: [String] = [
+        "{\"childList\":", childList ? "true" : "false",
+        ",\"subtree\":", subtree ? "true" : "false",
+        ",\"characterData\":", characterData ? "true" : "false",
+        ",\"attributes\":", watchesAttributes ? "true" : "false",
+      ]
+      if !attributeFilter.isEmpty {
+        parts.append(",\"attributeFilter\":[")
+        parts.append(stringJoin(filter, separator: ","))
+        parts.append("]")
+      }
+      parts.append("}")
+      let options = stringJoin(parts, separator: "")
       var buffer = Array(options.utf8)
       buffer.append(0)
       let handle = buffer.withUnsafeBufferPointer { pointer in

@@ -15,21 +15,34 @@
       return matchMedia(MediaQueryList(query))
     }
 
+    @discardableResult
     public func onMediaQueryChange(
       _ query: MediaQueryList, _ handler: @escaping @Sendable (Bool) -> Void
-    ) {
+    ) -> Int32 {
       let callbackID = CallbackRegistry.register { matches in
         handler(matches.equals("true"))
       }
-      query.withCString { pointer, len in
+      let handle = query.withCString { pointer, len in
         window_matchMediaAddListener(pointer, len, Int32(callbackID))
       }
+      if handle < 0 {
+        CallbackRegistry.unregister(callbackID)
+      }
+      return handle
     }
 
+    @discardableResult
     public func onMediaQueryChange(
       _ query: StaticString, _ handler: @escaping @Sendable (Bool) -> Void
-    ) {
+    ) -> Int32 {
       onMediaQueryChange(MediaQueryList(query), handler)
+    }
+
+    public func removeMediaQueryListener(_ handle: Int32) {
+      let callbackID = window_matchMediaRemoveListener(handle)
+      if callbackID >= 0 {
+        CallbackRegistry.unregister(callbackID)
+      }
     }
 
     public struct URL {
@@ -49,7 +62,9 @@
 
       /// A `blob:` URL for a blob or a file, valid until revoked.
       public static func createObjectURL(_ blob: Blob) -> String {
-        createObjectURL(blob.id)
+        withExtendedLifetime(blob) {
+          createObjectURL(blob.id)
+        }
       }
 
       public static func revokeObjectURL(_ url: String) {
@@ -110,10 +125,6 @@
   }
 
   extension Window: EventTargeting {
-    public func dispatchEvent(_ event: DOM.Element) {
-      window_dispatchEvent(Int32(event.id))
-    }
-
     @discardableResult
     public func addEventListener(
       _ event: StaticString,
@@ -380,10 +391,10 @@
 
   @_extern(wasm, module: "env", name: "window_matchMediaAddListener")
   func window_matchMediaAddListener(
-    _ queryPointer: UnsafePointer<CChar>, _ queryLen: Int32, _ callbackID: Int32)
+    _ queryPointer: UnsafePointer<CChar>, _ queryLen: Int32, _ callbackID: Int32) -> Int32
 
-  @_extern(wasm, module: "env", name: "window_dispatchEvent")
-  func window_dispatchEvent(_ elementID: Int32)
+  @_extern(wasm, module: "env", name: "window_matchMediaRemoveListener")
+  func window_matchMediaRemoveListener(_ handle: Int32) -> Int32
 
   @_extern(wasm, module: "env", name: "window_addEventListener")
   func window_addEventListener(

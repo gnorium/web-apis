@@ -20,8 +20,11 @@
     }
 
     /// Its size in bytes.
-    public var size: Int {
-      Int(blob_getSize(id))
+    public var size: Int64 {
+      let raw = blob_getSize(id)
+      guard raw.isFinite && raw >= 0 else { return 0 }
+      if raw >= 9223372036854775808.0 { return Int64.max }
+      return Int64(raw)
     }
 
     /// Its media type ("image/png"), empty when unknown.
