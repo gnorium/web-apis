@@ -13,17 +13,25 @@
     public func getPropertyValue(_ property: String) -> String {
       var propertyBuffer = Array(property.utf8)
       propertyBuffer.append(0)
-      let bufferSize = 1024
-      var resultBuffer = [UInt8](repeating: 0, count: bufferSize)
-      let length = propertyBuffer.withUnsafeBufferPointer { propertyPointer in
+      return propertyBuffer.withUnsafeBufferPointer { propertyPointer in
         propertyPointer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: propertyBuffer.count) {
           pointer in
-          window_getComputedStyleProperty(
-            elementID, pointer, Int32(propertyBuffer.count - 1), &resultBuffer, Int32(bufferSize))
+          var capacity = 1024
+          while true {
+            var resultBuffer = [UInt8](repeating: 0, count: capacity)
+            let length = window_getComputedStyleProperty(
+              elementID, pointer, Int32(propertyBuffer.count - 1), &resultBuffer, Int32(capacity))
+            if length < -1 {
+              let needed = Int(-length)
+              if needed <= capacity { return "" }
+              capacity = needed
+              continue
+            }
+            guard length > 0 else { return "" }
+            return String(decoding: resultBuffer[0..<Int(length)], as: UTF8.self)
+          }
         }
       }
-      guard length > 0 else { return "" }
-      return String(decoding: resultBuffer[0..<Int(length)], as: UTF8.self)
     }
   }
 

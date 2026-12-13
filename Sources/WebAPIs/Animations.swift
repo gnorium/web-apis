@@ -18,12 +18,21 @@
     /// affecting the element (its CSS transitions and animations, and any
     /// script made), each as it stands.
     public func getAnimations() -> [Animation] {
-      let bufferSize = 4096
-      var buffer = [UInt8](repeating: 0, count: bufferSize)
-      let length = element_getAnimations(id, &buffer, Int32(bufferSize))
-      guard length > 0 else { return [] }
-      // One line an animation: playState, a tab, transitionProperty.
-      let text = String(decoding: buffer[0..<Int(length)], as: UTF8.self)
+      var capacity = 4096
+      var text = ""
+      while true {
+        var buffer = [UInt8](repeating: 0, count: capacity)
+        let length = element_getAnimations(id, &buffer, Int32(capacity))
+        if length < -1 {
+          let needed = Int(-length)
+          if needed <= capacity { return [] }
+          capacity = needed
+          continue
+        }
+        guard length > 0 else { return [] }
+        text = String(decoding: buffer[0..<Int(length)], as: UTF8.self)
+        break
+      }
       var animations: [Animation] = []
       for line in stringSplit(text, separator: "\n") where !stringIsEmpty(line) {
         let fields = stringSplit(line, separator: "\t")

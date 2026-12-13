@@ -107,12 +107,22 @@
       static let propertyCapacity = 1024
 
       private func property(_ name: StaticString) -> String {
-        var result = [UInt8](repeating: 0, count: Self.propertyCapacity)
-        let length = name.withUTF8Buffer { nameBuffer in
-          canvasContext2D_getProperty(
-            handle, nameBuffer.baseAddress!, Int32(nameBuffer.count), &result, Int32(Self.propertyCapacity))
+        var capacity = Self.propertyCapacity
+        while true {
+          var result = [UInt8](repeating: 0, count: capacity)
+          let length = name.withUTF8Buffer { nameBuffer in
+            canvasContext2D_getProperty(
+              handle, nameBuffer.baseAddress!, Int32(nameBuffer.count), &result, Int32(capacity))
+          }
+          if length < -1 {
+            let needed = Int(-length)
+            if needed <= capacity { return "" }
+            capacity = needed
+            continue
+          }
+          guard length > 0 else { return "" }
+          return String(decoding: result[0..<Int(length)], as: UTF8.self)
         }
-        return String(decoding: result[0..<Int(max(0, length))], as: UTF8.self)
       }
 
       private func setProperty(_ name: StaticString, _ value: String) {

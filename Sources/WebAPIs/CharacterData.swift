@@ -25,8 +25,11 @@
     /// units of its text from `offset`—what was added to a text that grows
     /// read alone, never the whole again.
     public func substringData(_ offset: Int, _ count: Int) -> String {
-      // UTF-8 spends at most three bytes on a UTF-16 unit.
-      var capacity = count * 3
+      guard offset >= 0, count > 0 else { return "" }
+      // UTF-8 spends at most three bytes on a UTF-16 unit, capped initially so
+      // a large count against a short text node never pre-allocates megabytes.
+      let initialUnits = count < 1024 ? count : 1024
+      var capacity = initialUnits * 3
       while true {
         var buffer = [UInt8](repeating: 0, count: capacity + 1)
         let length = characterData_substringData(id, Int32(offset), Int32(count), &buffer, Int32(capacity + 1))

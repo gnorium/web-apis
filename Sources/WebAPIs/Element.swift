@@ -302,7 +302,7 @@
 
     @discardableResult
     public func setAttribute(_ name: HTMLAttributeName, _ value: Int) -> Self {
-      return setAttribute(name.rawValue, String(value))
+      return setAttribute(name.rawValue, intToString(value))
     }
 
     public func setDisabled(_ disabled: Bool) {

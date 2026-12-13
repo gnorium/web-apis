@@ -216,34 +216,38 @@
     open override func getPropertyValue(_ property: String) -> String {
       var propertyBuffer = Array(property.utf8)
       propertyBuffer.append(0)
-
-      let bufferSize = 1024
-      var resultBuffer = [UInt8](repeating: 0, count: bufferSize)
-      let length = propertyBuffer.withUnsafeBufferPointer { propPtr in
+      return propertyBuffer.withUnsafeBufferPointer { propPtr in
         propPtr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: propertyBuffer.count) {
           propertyPointer in
-          element_getStyleProperty(
-            elementID, propertyPointer, Int32(propertyBuffer.count - 1), &resultBuffer,
-            Int32(bufferSize))
+          readStyleProperty(propertyPointer, Int32(propertyBuffer.count - 1))
         }
       }
-      guard length > 0 else { return "" }
-      return String(decoding: resultBuffer[0..<Int(length)], as: UTF8.self)
     }
 
     public func getPropertyValue(_ property: CSSPropertyName) -> String {
-      let bufferSize = 1024
-      var resultBuffer = [UInt8](repeating: 0, count: bufferSize)
-      let length = property.rawValue.withUTF8Buffer { propertyBuffer in
+      return property.rawValue.withUTF8Buffer { propertyBuffer in
         propertyBuffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: propertyBuffer.count)
         { propertyPointer in
-          element_getStyleProperty(
-            elementID, propertyPointer, Int32(propertyBuffer.count), &resultBuffer, Int32(bufferSize)
-          )
+          readStyleProperty(propertyPointer, Int32(propertyBuffer.count))
         }
       }
-      guard length > 0 else { return "" }
-      return String(decoding: resultBuffer[0..<Int(length)], as: UTF8.self)
+    }
+
+    private func readStyleProperty(_ propertyPointer: UnsafePointer<CChar>, _ propertyLength: Int32) -> String {
+      var capacity = 1024
+      while true {
+        var resultBuffer = [UInt8](repeating: 0, count: capacity)
+        let length = element_getStyleProperty(
+          elementID, propertyPointer, propertyLength, &resultBuffer, Int32(capacity))
+        if length < -1 {
+          let needed = Int(-length)
+          if needed <= capacity { return "" }
+          capacity = needed
+          continue
+        }
+        guard length > 0 else { return "" }
+        return String(decoding: resultBuffer[0..<Int(length)], as: UTF8.self)
+      }
     }
 
     // MARK: - CSSPropertyName Overloads
