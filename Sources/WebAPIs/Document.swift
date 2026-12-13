@@ -189,6 +189,11 @@
       document_isFullscreen() != 0
     }
 
+    public var fullscreenElement: DOM.Element? {
+      let elementID = document_fullscreenElement()
+      return elementID >= 0 ? ElementFactory.create(id: elementID) : nil
+    }
+
     /// `document.fullscreenEnabled`: whether a fullscreen request could be
     /// granted at all (false in an iframe without `allowfullscreen`, on an
     /// iPhone, in a webview that withholds it).
@@ -339,6 +344,9 @@
 
   @_extern(wasm, module: "env", name: "document_isFullscreen")
   func document_isFullscreen() -> Int32
+
+  @_extern(wasm, module: "env", name: "document_fullscreenElement")
+  func document_fullscreenElement() -> Int32
 
   @_extern(wasm, module: "env", name: "document_fullscreenEnabled")
   func document_fullscreenEnabled() -> Int32

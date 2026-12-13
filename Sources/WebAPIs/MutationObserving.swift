@@ -10,7 +10,9 @@
     /// records are not passed on; a caller reads the DOM it cares about.
     ///
     /// `attributeFilter`, when not empty, observes those attributes only
-    /// (and implies `attributes`).
+    /// (and implies `attributes`). The handle stops it (`unobserveMutations`),
+    /// which also lets go of the callback.
+    @discardableResult
     public func observeMutations(
       childList: Bool = false,
       subtree: Bool = false,
@@ -18,7 +20,7 @@
       attributes: Bool = false,
       attributeFilter: [String] = [],
       _ callback: @escaping @Sendable () -> Void
-    ) {
+    ) -> Int32 {
       let callbackID = CallbackRegistry.register { _ in callback() }
       var filter: [String] = []
       for name in attributeFilter { filter.append("\"\(name)\"") }
@@ -33,15 +35,28 @@
       options += "}"
       var buffer = Array(options.utf8)
       buffer.append(0)
-      buffer.withUnsafeBufferPointer { pointer in
+      let handle = buffer.withUnsafeBufferPointer { pointer in
         pointer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { optionsPointer in
           element_observeMutations(id, optionsPointer, Int32(buffer.count - 1), Int32(callbackID))
         }
       }
+      if handle < 0 {
+        CallbackRegistry.unregister(callbackID)
+      }
+      return handle
+    }
+
+    /// Stops an `observeMutations`.
+    public func unobserveMutations(_ handle: Int32) {
+      let callbackID = element_unobserveMutations(handle)
+      if callbackID >= 0 { CallbackRegistry.unregister(callbackID) }
     }
   }
 
   @_extern(wasm, module: "env", name: "element_observeMutations")
   func element_observeMutations(
-    _ elementID: Int32, _ optionsPointer: UnsafePointer<CChar>, _ optionsLen: Int32, _ callbackID: Int32)
+    _ elementID: Int32, _ optionsPointer: UnsafePointer<CChar>, _ optionsLen: Int32, _ callbackID: Int32) -> Int32
+
+  @_extern(wasm, module: "env", name: "element_unobserveMutations")
+  func element_unobserveMutations(_ handle: Int32) -> Int32
 #endif
