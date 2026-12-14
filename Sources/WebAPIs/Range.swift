@@ -22,52 +22,62 @@
 
       /// `setStart(node, offset)`.
       public func setStart(_ node: DOM.Node, _ offset: Int) {
-        range_setStart(handle, node.id, Int32(offset))
+        withExtendedLifetime(self) {
+          range_setStart(handle, node.id, Int32(offset))
+        }
       }
 
       /// `setEnd(node, offset)`.
       public func setEnd(_ node: DOM.Node, _ offset: Int) {
-        range_setEnd(handle, node.id, Int32(offset))
+        withExtendedLifetime(self) {
+          range_setEnd(handle, node.id, Int32(offset))
+        }
       }
 
       /// `collapsed`: whether its start and end are the same point.
       public var collapsed: Bool {
-        range_collapsed(handle) != 0
+        withExtendedLifetime(self) {
+          range_collapsed(handle) != 0
+        }
       }
 
       /// `getBoundingClientRect()`: the box around what it spans; for a
       /// range over a line break alone, the line it ends (the first of its
       /// client rects with a height). Nil when the bridge holds no range.
       public func getBoundingClientRect() -> DOM.Rect? {
-        let buffer = UnsafeMutablePointer<Double>.allocate(capacity: 8)
-        defer { buffer.deallocate() }
-        guard range_getBoundingClientRect(handle, buffer) != 0 else { return nil }
-        return DOM.Rect(
-          x: buffer[0], y: buffer[1], width: buffer[2], height: buffer[3],
-          top: buffer[4], right: buffer[5], bottom: buffer[6], left: buffer[7])
+        withExtendedLifetime(self) {
+          let buffer = UnsafeMutablePointer<Double>.allocate(capacity: 8)
+          defer { buffer.deallocate() }
+          guard range_getBoundingClientRect(handle, buffer) != 0 else { return nil }
+          return DOM.Rect(
+            x: buffer[0], y: buffer[1], width: buffer[2], height: buffer[3],
+            top: buffer[4], right: buffer[5], bottom: buffer[6], left: buffer[7])
+        }
       }
 
       /// `getClientRects()`: a box for each piece of what it spans as it is
       /// laid out, a text node's for each line it is set on.
       public func getClientRects() -> [DOM.Rect] {
-        var capacity = Self.clientRectsCapacity
-        while true {
-          let buffer = UnsafeMutablePointer<Double>.allocate(capacity: capacity * Self.rectValues)
-          defer { buffer.deallocate() }
-          let count = Int(range_getClientRects(handle, buffer, Int32(capacity)))
-          if count > capacity {
-            capacity = count
-            continue
+        withExtendedLifetime(self) {
+          var capacity = Self.clientRectsCapacity
+          while true {
+            let buffer = UnsafeMutablePointer<Double>.allocate(capacity: capacity * Self.rectValues)
+            defer { buffer.deallocate() }
+            let count = Int(range_getClientRects(handle, buffer, Int32(capacity)))
+            if count > capacity {
+              capacity = count
+              continue
+            }
+            var rects: [DOM.Rect] = []
+            for index in 0..<count {
+              let at = index * Self.rectValues
+              rects.append(
+                DOM.Rect(
+                  x: buffer[at], y: buffer[at + 1], width: buffer[at + 2], height: buffer[at + 3],
+                  top: buffer[at + 4], right: buffer[at + 5], bottom: buffer[at + 6], left: buffer[at + 7]))
+            }
+            return rects
           }
-          var rects: [DOM.Rect] = []
-          for index in 0..<count {
-            let at = index * Self.rectValues
-            rects.append(
-              DOM.Rect(
-                x: buffer[at], y: buffer[at + 1], width: buffer[at + 2], height: buffer[at + 3],
-                top: buffer[at + 4], right: buffer[at + 5], bottom: buffer[at + 6], left: buffer[at + 7]))
-          }
-          return rects
         }
       }
 
@@ -79,12 +89,14 @@
       /// `toString()`: the text it spans, its text nodes' text in document
       /// order.
       public func toString() -> String {
-        let length = Int(range_toStringLength(handle))
-        guard length > 0 else { return "" }
-        // One byte more for the terminator the copy writes.
-        var buffer = [UInt8](repeating: 0, count: length + 1)
-        let written = Int(range_toStringCopy(handle, &buffer, Int32(length + 1)))
-        return String(decoding: buffer[0..<min(written, length)], as: UTF8.self)
+        withExtendedLifetime(self) {
+          let length = Int(range_toStringLength(handle))
+          guard length > 0 else { return "" }
+          // One byte more for the terminator the copy writes.
+          var buffer = [UInt8](repeating: 0, count: length + 1)
+          let written = Int(range_toStringCopy(handle, &buffer, Int32(length + 1)))
+          return String(decoding: buffer[0..<min(written, length)], as: UTF8.self)
+        }
       }
     }
   }

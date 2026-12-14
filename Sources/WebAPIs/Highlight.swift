@@ -20,34 +20,52 @@
 
     /// `add(range)`.
     public func add(_ range: DOM.Range) {
-      highlight_add(handle, range.handle)
+      withExtendedLifetime(self) {
+        withExtendedLifetime(range) {
+          highlight_add(handle, range.handle)
+        }
+      }
     }
 
     /// `delete(range)`.
     public func delete(_ range: DOM.Range) {
-      highlight_delete(handle, range.handle)
+      withExtendedLifetime(self) {
+        withExtendedLifetime(range) {
+          highlight_delete(handle, range.handle)
+        }
+      }
     }
 
     /// `add(range)`, a `StaticRange`.
     public func add(_ range: DOM.StaticRange) {
-      highlight_add(handle, range.handle)
+      withExtendedLifetime(self) {
+        withExtendedLifetime(range) {
+          highlight_add(handle, range.handle)
+        }
+      }
     }
 
     /// `delete(range)`, a `StaticRange`.
     public func delete(_ range: DOM.StaticRange) {
-      highlight_delete(handle, range.handle)
+      withExtendedLifetime(self) {
+        withExtendedLifetime(range) {
+          highlight_delete(handle, range.handle)
+        }
+      }
     }
 
     /// `clear()`.
     public func clear() {
-      highlight_clear(handle)
+      withExtendedLifetime(self) {
+        highlight_clear(handle)
+      }
     }
 
     /// `priority`: which of two overlapping highlights paints on top (the
     /// higher).
     public var priority: Int {
-      get { Int(highlight_getPriority(handle)) }
-      set { highlight_setPriority(handle, Int32(newValue)) }
+      get { withExtendedLifetime(self) { Int(highlight_getPriority(handle)) } }
+      set { withExtendedLifetime(self) { highlight_setPriority(handle, Int32(newValue)) } }
     }
   }
 
@@ -58,9 +76,11 @@
     public func set(_ name: String, _ highlight: Highlight) {
       var buffer = Array(name.utf8)
       buffer.append(0)
-      buffer.withUnsafeBufferPointer { pointer in
-        pointer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) {
-          highlights_set($0, Int32(buffer.count - 1), highlight.handle)
+      withExtendedLifetime(highlight) {
+        buffer.withUnsafeBufferPointer { pointer in
+          pointer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) {
+            highlights_set($0, Int32(buffer.count - 1), highlight.handle)
+          }
         }
       }
     }
