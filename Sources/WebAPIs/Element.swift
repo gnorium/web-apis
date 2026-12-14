@@ -802,7 +802,7 @@
   /// milliseconds (0: the browser's own limit). A new batch stops the last
   /// one's loads it does not ask for again.
   public func preloadImages(urls: [String], timeout: Double) {
-    let joined = urls.joined(separator: "\n")
+    let joined = stringJoin(urls, separator: "\n")
     var buffer = Array(joined.utf8)
     buffer.append(0)
     buffer.withUnsafeBufferPointer { ptr in

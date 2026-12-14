@@ -53,6 +53,11 @@
       window_selectionCollapse(node.id, Int32(offset))
     }
 
+    /// `Selection.removeAllRanges()`: clears the current text selection.
+    public func removeAllRanges() {
+      window_selectionRemoveAllRanges()
+    }
+
     /// `Selection.containsNode(node, allowPartialContainment)`: whether
     /// `node` is in the selection, wholly or, with partial containment
     /// allowed, in part.
@@ -102,6 +107,9 @@
 
   @_extern(wasm, module: "env", name: "window_selectionCollapse")
   func window_selectionCollapse(_ nodeID: Int32, _ offset: Int32)
+
+  @_extern(wasm, module: "env", name: "window_selectionRemoveAllRanges")
+  func window_selectionRemoveAllRanges()
 
   @_extern(wasm, module: "env", name: "window_selectionContainsNode")
   func window_selectionContainsNode(_ nodeID: Int32, _ partial: Int32) -> Int32
