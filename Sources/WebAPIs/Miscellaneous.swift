@@ -30,6 +30,32 @@
     }
     return String(decoding: bytes, as: UTF8.self)
   }
+
+  /// Decodes a percent-encoded URI component (pure Swift, WASM-safe).
+  public func decodeURIComponent(_ string: String) -> String {
+    let input = Array(string.utf8)
+    var out: [UInt8] = []
+    out.reserveCapacity(input.count)
+    func hexValue(_ b: UInt8) -> UInt8? {
+      if b >= 48 && b <= 57 { return b - 48 }
+      if b >= 65 && b <= 70 { return b - 55 }
+      if b >= 97 && b <= 102 { return b - 87 }
+      return nil
+    }
+    var i = 0
+    while i < input.count {
+      if input[i] == 37, i + 2 < input.count,
+        let hi = hexValue(input[i + 1]), let lo = hexValue(input[i + 2])
+      {
+        out.append((hi << 4) | lo)
+        i += 3
+      } else {
+        out.append(input[i])
+        i += 1
+      }
+    }
+    return String(decoding: out, as: UTF8.self)
+  }
   /// Format an ISO 8601 date string to the user's local timezone and locale.
   /// Uses the browser's `Intl.DateTimeFormat` via JSContent bridge.
   /// Returns nil if the ISO string is invalid.
