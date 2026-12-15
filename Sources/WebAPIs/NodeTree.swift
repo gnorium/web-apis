@@ -6,13 +6,17 @@
     /// `firstChild()`: the walker's current node's first child shown, the
     /// walker moved to it; nil where it has none.
     public func firstChild() -> DOM.Node? {
-      bridgedNode(treeWalker_firstChild(handle))
+      withExtendedLifetime(self) {
+        bridgedNode(treeWalker_firstChild(handle))
+      }
     }
 
     /// `nextSibling()`: the current node's next sibling shown, the walker
     /// moved to it; nil after the last.
     public func nextSibling() -> DOM.Node? {
-      bridgedNode(treeWalker_nextSibling(handle))
+      withExtendedLifetime(self) {
+        bridgedNode(treeWalker_nextSibling(handle))
+      }
     }
   }
 
