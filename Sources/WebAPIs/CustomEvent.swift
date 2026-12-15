@@ -42,23 +42,27 @@
     }
 
     public var detail: String {
-      var capacity = 4096
-      while true {
-        let buffer = UnsafeMutablePointer<CChar>.allocate(capacity: capacity)
-        defer { buffer.deallocate() }
-        let len = _customEventGetDetail(eventPointer, buffer, Int32(capacity))
-        if len == -1 { return "" }
-        if len < -1 {
-          capacity = Int(-len)
-          continue
-        }
-        if len > 0 {
-          let bytes = UnsafeBufferPointer(start: buffer, count: Int(len)).map {
-            UInt8(bitPattern: $0)
+      withExtendedLifetime(self) {
+        var capacity = 4096
+        while true {
+          let buffer = UnsafeMutablePointer<CChar>.allocate(capacity: capacity)
+          defer { buffer.deallocate() }
+          let len = _customEventGetDetail(eventPointer, buffer, Int32(capacity))
+          if len == -1 { return "" }
+          if len < -1 {
+            let needed = Int(-len)
+            if needed <= capacity { return "" }
+            capacity = needed
+            continue
           }
-          return String(decoding: bytes, as: UTF8.self)
+          if len > 0 {
+            let bytes = UnsafeBufferPointer(start: buffer, count: Int(len)).map {
+              UInt8(bitPattern: $0)
+            }
+            return String(decoding: bytes, as: UTF8.self)
+          }
+          return ""
         }
-        return ""
       }
     }
   }

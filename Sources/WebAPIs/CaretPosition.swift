@@ -19,12 +19,16 @@
 
       /// `offsetNode`: the node the caret stands in.
       public var offsetNode: DOM.Node? {
-        bridgedNode(caretPosition_offsetNode(handle))
+        withExtendedLifetime(self) {
+          bridgedNode(caretPosition_offsetNode(handle))
+        }
       }
 
       /// `offset`: its place in that node.
       public var offset: Int {
-        Int(caretPosition_offset(handle))
+        withExtendedLifetime(self) {
+          Int(caretPosition_offset(handle))
+        }
       }
     }
   }

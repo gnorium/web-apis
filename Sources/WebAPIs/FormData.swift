@@ -30,11 +30,13 @@ import WebTypes
     public func append(_ name: String, _ value: String) {
       var nameBuffer = Array(name.utf8)
       var valueBuffer = Array(value.utf8)
-      nameBuffer.withUnsafeMutableBufferPointer { namePointer in
-        valueBuffer.withUnsafeMutableBufferPointer { valuePointer in
-          formData_appendString(
-            handle, namePointer.baseAddress, Int32(namePointer.count), valuePointer.baseAddress,
-            Int32(valuePointer.count))
+      withExtendedLifetime(self) {
+        nameBuffer.withUnsafeMutableBufferPointer { namePointer in
+          valueBuffer.withUnsafeMutableBufferPointer { valuePointer in
+            formData_appendString(
+              handle, namePointer.baseAddress, Int32(namePointer.count), valuePointer.baseAddress,
+              Int32(valuePointer.count))
+          }
         }
       }
     }
@@ -42,9 +44,11 @@ import WebTypes
     /// `append(name, blob)`: a file entry, named as the file is.
     public func append(_ name: String, _ blob: Blob) {
       var nameBuffer = Array(name.utf8)
-      nameBuffer.withUnsafeMutableBufferPointer { namePointer in
-        withExtendedLifetime(blob) {
-          formData_appendBlob(handle, namePointer.baseAddress, Int32(namePointer.count), blob.id)
+      withExtendedLifetime(self) {
+        nameBuffer.withUnsafeMutableBufferPointer { namePointer in
+          withExtendedLifetime(blob) {
+            formData_appendBlob(handle, namePointer.baseAddress, Int32(namePointer.count), blob.id)
+          }
         }
       }
     }
@@ -52,22 +56,27 @@ import WebTypes
     /// The text entries as `application/x-www-form-urlencoded`
     /// (`new URLSearchParams(formData).toString()`).
     public func toString() -> String {
-      var capacity = 1024 * 16
-      while true {
-        let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: capacity)
-        defer { buffer.deallocate() }
-        let len = formData_serialize(handle, buffer, Int32(capacity))
-        if len < 0 {
-          capacity = Int(-len)
-          continue
-        }
-        if len > 0 {
-          let bytes = UnsafeBufferPointer(start: buffer, count: Int(len)).map {
-            UInt8(bitPattern: $0)
+      withExtendedLifetime(self) {
+        var capacity = 1024 * 16
+        while true {
+          let buffer = UnsafeMutablePointer<Int8>.allocate(capacity: capacity)
+          defer { buffer.deallocate() }
+          let len = formData_serialize(handle, buffer, Int32(capacity))
+          if len == -1 { return "" }
+          if len < -1 {
+            let needed = Int(-len)
+            if needed <= capacity { return "" }
+            capacity = needed
+            continue
           }
-          return String(decoding: bytes, as: UTF8.self)
+          if len > 0 {
+            let bytes = UnsafeBufferPointer(start: buffer, count: Int(len)).map {
+              UInt8(bitPattern: $0)
+            }
+            return String(decoding: bytes, as: UTF8.self)
+          }
+          return ""
         }
-        return ""
       }
     }
   }

@@ -29,17 +29,25 @@
 
       /// `nextNode()`: the next node shown, nil after the last.
       public func nextNode() -> DOM.Node? {
-        bridgedNode(treeWalker_nextNode(handle))
+        withExtendedLifetime(self) {
+          bridgedNode(treeWalker_nextNode(handle))
+        }
       }
 
       /// `currentNode`: where the walker stands (the root before the first
       /// `nextNode()`). Set, the walk goes on from there: `nextNode()`
       /// answers the node after it.
       public var currentNode: DOM.Node? {
-        get { bridgedNode(treeWalker_currentNode(handle)) }
+        get {
+          withExtendedLifetime(self) {
+            bridgedNode(treeWalker_currentNode(handle))
+          }
+        }
         set {
           guard let node = newValue else { return }
-          treeWalker_setCurrentNode(handle, node.id)
+          withExtendedLifetime(self) {
+            treeWalker_setCurrentNode(handle, node.id)
+          }
         }
       }
     }

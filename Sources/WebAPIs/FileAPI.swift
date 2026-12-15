@@ -21,15 +21,19 @@
 
     /// Its size in bytes.
     public var size: Int64 {
-      let raw = blob_getSize(id)
-      guard raw.isFinite && raw >= 0 else { return 0 }
-      if raw >= 9223372036854775808.0 { return Int64.max }
-      return Int64(raw)
+      withExtendedLifetime(self) {
+        let raw = blob_getSize(id)
+        guard raw.isFinite && raw >= 0 else { return 0 }
+        if raw >= 9223372036854775808.0 { return Int64.max }
+        return Int64(raw)
+      }
     }
 
     /// Its media type ("image/png"), empty when unknown.
     public var type: String {
-      blobString(id) { blob_getType($0, $1, $2) }
+      withExtendedLifetime(self) {
+        blobString(id) { blob_getType($0, $1, $2) }
+      }
     }
   }
 
@@ -38,7 +42,9 @@
   public final class File: Blob, @unchecked Sendable {
     /// Its name, without a path.
     public var name: String {
-      blobString(id) { file_getName($0, $1, $2) }
+      withExtendedLifetime(self) {
+        blobString(id) { file_getName($0, $1, $2) }
+      }
     }
   }
 
@@ -58,13 +64,17 @@
 
     /// How many files it holds.
     public var length: Int {
-      Int(fileList_getLength(id))
+      withExtendedLifetime(self) {
+        Int(fileList_getLength(id))
+      }
     }
 
     /// The file at `index`, nil past the end.
     public func item(_ index: Int) -> File? {
-      let fileID = fileList_item(id, Int32(index))
-      return fileID < 0 ? nil : File(id: fileID)
+      withExtendedLifetime(self) {
+        let fileID = fileList_item(id, Int32(index))
+        return fileID < 0 ? nil : File(id: fileID)
+      }
     }
   }
 
@@ -87,7 +97,10 @@
       var buffer = [UInt8](repeating: 0, count: capacity)
       let length = read(id, &buffer, Int32(capacity))
       if length >= 0 { return String(decoding: buffer[0..<Int(length)], as: UTF8.self) }
-      capacity = Int(-length) - 1 + 16
+      if length == -1 { return "" }
+      let needed = Int(-length) - 1 + 16
+      if needed <= capacity { return "" }
+      capacity = needed
     }
   }
 

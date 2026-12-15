@@ -86,19 +86,21 @@
 
       /// `measureText(text)`.
       public func measureText(_ text: String) -> TextMetrics {
-        let buffer = UnsafeMutablePointer<Double>.allocate(capacity: Self.metricsCount)
-        defer { buffer.deallocate() }
-        var bytes = Array(text.utf8)
-        bytes.append(0)
-        bytes.withUnsafeBufferPointer { pointer in
-          canvasContext2D_measureText(handle, pointer.baseAddress!, Int32(bytes.count - 1), buffer)
+        withExtendedLifetime(self) {
+          let buffer = UnsafeMutablePointer<Double>.allocate(capacity: Self.metricsCount)
+          defer { buffer.deallocate() }
+          var bytes = Array(text.utf8)
+          bytes.append(0)
+          bytes.withUnsafeBufferPointer { pointer in
+            canvasContext2D_measureText(handle, pointer.baseAddress!, Int32(bytes.count - 1), buffer)
+          }
+          return TextMetrics(
+            width: buffer[0], actualBoundingBoxLeft: buffer[1], actualBoundingBoxRight: buffer[2],
+            fontBoundingBoxAscent: buffer[3], fontBoundingBoxDescent: buffer[4],
+            actualBoundingBoxAscent: buffer[5], actualBoundingBoxDescent: buffer[6],
+            emHeightAscent: buffer[7], emHeightDescent: buffer[8],
+            hangingBaseline: buffer[9], alphabeticBaseline: buffer[10], ideographicBaseline: buffer[11])
         }
-        return TextMetrics(
-          width: buffer[0], actualBoundingBoxLeft: buffer[1], actualBoundingBoxRight: buffer[2],
-          fontBoundingBoxAscent: buffer[3], fontBoundingBoxDescent: buffer[4],
-          actualBoundingBoxAscent: buffer[5], actualBoundingBoxDescent: buffer[6],
-          emHeightAscent: buffer[7], emHeightDescent: buffer[8],
-          hangingBaseline: buffer[9], alphabeticBaseline: buffer[10], ideographicBaseline: buffer[11])
       }
 
       /// The values `measureText` writes, in `TextMetrics`'s order.
@@ -107,32 +109,36 @@
       static let propertyCapacity = 1024
 
       private func property(_ name: StaticString) -> String {
-        var capacity = Self.propertyCapacity
-        while true {
-          var result = [UInt8](repeating: 0, count: capacity)
-          let length = name.withUTF8Buffer { nameBuffer in
-            canvasContext2D_getProperty(
-              handle, nameBuffer.baseAddress!, Int32(nameBuffer.count), &result, Int32(capacity))
+        withExtendedLifetime(self) {
+          var capacity = Self.propertyCapacity
+          while true {
+            var result = [UInt8](repeating: 0, count: capacity)
+            let length = name.withUTF8Buffer { nameBuffer in
+              canvasContext2D_getProperty(
+                handle, nameBuffer.baseAddress!, Int32(nameBuffer.count), &result, Int32(capacity))
+            }
+            if length < -1 {
+              let needed = Int(-length)
+              if needed <= capacity { return "" }
+              capacity = needed
+              continue
+            }
+            guard length > 0 else { return "" }
+            return String(decoding: result[0..<Int(length)], as: UTF8.self)
           }
-          if length < -1 {
-            let needed = Int(-length)
-            if needed <= capacity { return "" }
-            capacity = needed
-            continue
-          }
-          guard length > 0 else { return "" }
-          return String(decoding: result[0..<Int(length)], as: UTF8.self)
         }
       }
 
       private func setProperty(_ name: StaticString, _ value: String) {
-        var bytes = Array(value.utf8)
-        bytes.append(0)
-        name.withUTF8Buffer { nameBuffer in
-          bytes.withUnsafeBufferPointer { valueBuffer in
-            canvasContext2D_setProperty(
-              handle, nameBuffer.baseAddress!, Int32(nameBuffer.count), valueBuffer.baseAddress!,
-              Int32(bytes.count - 1))
+        withExtendedLifetime(self) {
+          var bytes = Array(value.utf8)
+          bytes.append(0)
+          name.withUTF8Buffer { nameBuffer in
+            bytes.withUnsafeBufferPointer { valueBuffer in
+              canvasContext2D_setProperty(
+                handle, nameBuffer.baseAddress!, Int32(nameBuffer.count), valueBuffer.baseAddress!,
+                Int32(bytes.count - 1))
+            }
           }
         }
       }
