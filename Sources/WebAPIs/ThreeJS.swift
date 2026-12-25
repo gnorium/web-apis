@@ -1,3 +1,82 @@
+/// Embedded-safe validation and growable-string marshaling helpers for the
+/// Three.js WASM bridge. Kept outside `#if CLIENT` so they compile for both
+/// `wasm32` (Embedded Swift) and host unit test targets.
+internal enum ThreeJSBridgeValidation {
+  static let transformElementCount = 3
+  static let boundingBoxElementCount = 6
+  static let minGrowableCapacity = 2
+  static let maxGrowableCapacity = 16 * 1024 * 1024
+  static let maxGrowableAttempts = 8
+
+  static func hasTransformCapacity(_ count: Int) -> Bool {
+    count >= transformElementCount
+  }
+
+  static func hasBoundingBoxCapacity(_ count: Int) -> Bool {
+    count >= boundingBoxElementCount
+  }
+
+  static func validatedTraversalCapacity(bufferCount: Int, requested: Int32) -> Int32? {
+    guard requested > 0, bufferCount > 0 else { return nil }
+    guard Int(requested) <= bufferCount else { return nil }
+    return requested
+  }
+
+  static func validatedTraversalCapacity(bufferCount: Int) -> Int32? {
+    guard bufferCount > 0 else { return nil }
+    let maxCapacity = Int(Int32.max)
+    return bufferCount > maxCapacity ? Int32.max : Int32(bufferCount)
+  }
+
+  static func readGrowableUTF8String(
+    initialCapacity: Int = 256,
+    read: (UnsafeMutablePointer<UInt8>, Int32) -> Int32
+  ) -> String {
+    var capacity = initialCapacity
+    if capacity < minGrowableCapacity {
+      capacity = minGrowableCapacity
+    } else if capacity > maxGrowableCapacity {
+      capacity = maxGrowableCapacity
+    }
+
+    var attempts = 0
+    while attempts < maxGrowableAttempts {
+      attempts += 1
+      var buffer = [UInt8](repeating: 0, count: capacity)
+      let len: Int32 = buffer.withUnsafeMutableBufferPointer { ptr in
+        guard let base = ptr.baseAddress else { return -1 }
+        return read(base, Int32(capacity))
+      }
+
+      if len == 0 {
+        return ""
+      }
+      if len > 0 {
+        let count = Int(len)
+        guard count <= capacity else { return "" }
+        return String(decoding: buffer[0..<count], as: UTF8.self)
+      }
+      // `-1` signals a missing/error result; `Int32.min` would trap on `-len`.
+      guard len < -1, len > Int32.min else { return "" }
+      let needed = Int(-len)
+      guard needed > capacity, needed <= maxGrowableCapacity else { return "" }
+      capacity = needed
+    }
+    return ""
+  }
+
+  static func readGrowableString(
+    initialCapacity: Int = 256,
+    read: (UnsafeMutablePointer<CChar>, Int32) -> Int32
+  ) -> String {
+    readGrowableUTF8String(initialCapacity: initialCapacity) { base, cap in
+      base.withMemoryRebound(to: CChar.self, capacity: Int(cap)) { ccharBase in
+        read(ccharBase, cap)
+      }
+    }
+  }
+}
+
 #if CLIENT
   import EmbeddedSwiftUtilities
 
@@ -69,20 +148,68 @@
   public func three_setScale(_ objectID: Int32, x: Double, y: Double, z: Double)
 
   @_extern(wasm, module: "env", name: "three_getRotation")
-  public func three_getRotation(_ objectID: Int32, buffer: UnsafeMutablePointer<Double>) -> Bool
+  private func js_three_getRotation(_ objectID: Int32, _ buffer: UnsafeMutablePointer<Double>)
+    -> Bool
 
   @_extern(wasm, module: "env", name: "three_getPosition")
-  public func three_getPosition(_ objectID: Int32, buffer: UnsafeMutablePointer<Double>) -> Bool
+  private func js_three_getPosition(_ objectID: Int32, _ buffer: UnsafeMutablePointer<Double>)
+    -> Bool
 
   @_extern(wasm, module: "env", name: "three_getWorldPosition")
-  public func three_getWorldPosition(_ objectID: Int32, buffer: UnsafeMutablePointer<Double>)
+  private func js_three_getWorldPosition(_ objectID: Int32, _ buffer: UnsafeMutablePointer<Double>)
     -> Bool
 
   @_extern(wasm, module: "env", name: "three_getScale")
-  public func three_getScale(_ objectID: Int32, buffer: UnsafeMutablePointer<Double>) -> Bool
+  private func js_three_getScale(_ objectID: Int32, _ buffer: UnsafeMutablePointer<Double>) -> Bool
 
   @_extern(wasm, module: "env", name: "three_getWorldScale")
-  public func three_getWorldScale(_ objectID: Int32, buffer: UnsafeMutablePointer<Double>) -> Bool
+  private func js_three_getWorldScale(_ objectID: Int32, _ buffer: UnsafeMutablePointer<Double>)
+    -> Bool
+
+  @discardableResult
+  public func three_getRotation(_ objectID: Int32, buffer: inout [Double]) -> Bool {
+    guard ThreeJSBridgeValidation.hasTransformCapacity(buffer.count) else { return false }
+    return buffer.withUnsafeMutableBufferPointer { ptr in
+      guard let base = ptr.baseAddress else { return false }
+      return js_three_getRotation(objectID, base)
+    }
+  }
+
+  @discardableResult
+  public func three_getPosition(_ objectID: Int32, buffer: inout [Double]) -> Bool {
+    guard ThreeJSBridgeValidation.hasTransformCapacity(buffer.count) else { return false }
+    return buffer.withUnsafeMutableBufferPointer { ptr in
+      guard let base = ptr.baseAddress else { return false }
+      return js_three_getPosition(objectID, base)
+    }
+  }
+
+  @discardableResult
+  public func three_getWorldPosition(_ objectID: Int32, buffer: inout [Double]) -> Bool {
+    guard ThreeJSBridgeValidation.hasTransformCapacity(buffer.count) else { return false }
+    return buffer.withUnsafeMutableBufferPointer { ptr in
+      guard let base = ptr.baseAddress else { return false }
+      return js_three_getWorldPosition(objectID, base)
+    }
+  }
+
+  @discardableResult
+  public func three_getScale(_ objectID: Int32, buffer: inout [Double]) -> Bool {
+    guard ThreeJSBridgeValidation.hasTransformCapacity(buffer.count) else { return false }
+    return buffer.withUnsafeMutableBufferPointer { ptr in
+      guard let base = ptr.baseAddress else { return false }
+      return js_three_getScale(objectID, base)
+    }
+  }
+
+  @discardableResult
+  public func three_getWorldScale(_ objectID: Int32, buffer: inout [Double]) -> Bool {
+    guard ThreeJSBridgeValidation.hasTransformCapacity(buffer.count) else { return false }
+    return buffer.withUnsafeMutableBufferPointer { ptr in
+      guard let base = ptr.baseAddress else { return false }
+      return js_three_getWorldScale(objectID, base)
+    }
+  }
 
   @_extern(wasm, module: "env", name: "three_setVisible")
   public func three_setVisible(_ objectID: Int32, _ visible: Int32)
@@ -129,6 +256,12 @@
   @_extern(wasm, module: "env", name: "three_removeFromParent")
   public func three_removeFromParent(_ objectID: Int32)
 
+  @_extern(wasm, module: "env", name: "three_release")
+  public func three_release(_ objectID: Int32)
+
+  @_extern(wasm, module: "env", name: "three_dispose")
+  public func three_dispose(_ objectID: Int32)
+
   @_extern(wasm, module: "env", name: "three_updateMatrixWorld")
   public func three_updateMatrixWorld(_ objectID: Int32)
 
@@ -138,13 +271,9 @@
   ) -> Int32
 
   public func three_getName(_ objectID: Int32) -> String {
-    var buffer = [CChar](repeating: 0, count: 256)
-    let len = js_three_getName(objectID, &buffer, 256)
-    if len > 0 {
-      let bytes = buffer.prefix(Int(len)).map { UInt8(bitPattern: $0) }
-      return String(decoding: bytes, as: UTF8.self)
+    ThreeJSBridgeValidation.readGrowableString(initialCapacity: 256) { buffer, capacity in
+      js_three_getName(objectID, buffer, capacity)
     }
-    return ""
   }
 
   @_extern(wasm, module: "env", name: "three_getObjectByName")
@@ -199,9 +328,31 @@
   }
 
   @_extern(wasm, module: "env", name: "three_traverseScene")
-  public func three_traverseScene(
-    _ sceneID: Int32, meshBuffer: UnsafeMutablePointer<Int32>, bufferSize: Int32
+  private func js_three_traverseScene(
+    _ sceneID: Int32, _ meshBuffer: UnsafeMutablePointer<Int32>, _ bufferSize: Int32
   ) -> Int32
+
+  public func three_traverseScene(
+    _ sceneID: Int32, meshBuffer: inout [Int32], bufferSize: Int32
+  ) -> Int32 {
+    guard
+      let cap = ThreeJSBridgeValidation.validatedTraversalCapacity(
+        bufferCount: meshBuffer.count, requested: bufferSize)
+    else { return 0 }
+    return meshBuffer.withUnsafeMutableBufferPointer { ptr in
+      guard let base = ptr.baseAddress else { return 0 }
+      return js_three_traverseScene(sceneID, base, cap)
+    }
+  }
+
+  public func three_traverseScene(_ sceneID: Int32, meshBuffer: inout [Int32]) -> Int32 {
+    guard let cap = ThreeJSBridgeValidation.validatedTraversalCapacity(bufferCount: meshBuffer.count)
+    else { return 0 }
+    return meshBuffer.withUnsafeMutableBufferPointer { ptr in
+      guard let base = ptr.baseAddress else { return 0 }
+      return js_three_traverseScene(sceneID, base, cap)
+    }
+  }
 
   @_extern(wasm, module: "env", name: "three_cloneGeometry")
   public func three_cloneGeometry(_ meshID: Int32) -> Int32
@@ -222,8 +373,17 @@
   public func three_cameraLookAt(_ cameraID: Int32, x: Double, y: Double, z: Double)
 
   @_extern(wasm, module: "env", name: "three_computeBoundingBox")
-  public func three_computeBoundingBox(_ objectID: Int32, buffer: UnsafeMutablePointer<Double>)
+  private func js_three_computeBoundingBox(_ objectID: Int32, _ buffer: UnsafeMutablePointer<Double>)
     -> Bool
+
+  @discardableResult
+  public func three_computeBoundingBox(_ objectID: Int32, buffer: inout [Double]) -> Bool {
+    guard ThreeJSBridgeValidation.hasBoundingBoxCapacity(buffer.count) else { return false }
+    return buffer.withUnsafeMutableBufferPointer { ptr in
+      guard let base = ptr.baseAddress else { return false }
+      return js_three_computeBoundingBox(objectID, base)
+    }
+  }
 
   @_extern(wasm, module: "env", name: "three_getMeshTexture")
   public func three_getMeshTexture(_ meshID: Int32) -> Int32
@@ -375,33 +535,23 @@
     }
     @discardableResult
     public static func getRotation(_ objectID: Int32, buffer: inout [Double]) -> Bool {
-      buffer.withUnsafeMutableBufferPointer { ptr in
-        three_getRotation(objectID, buffer: ptr.baseAddress!)
-      }
+      three_getRotation(objectID, buffer: &buffer)
     }
     @discardableResult
     public static func getPosition(_ objectID: Int32, buffer: inout [Double]) -> Bool {
-      buffer.withUnsafeMutableBufferPointer { ptr in
-        three_getPosition(objectID, buffer: ptr.baseAddress!)
-      }
+      three_getPosition(objectID, buffer: &buffer)
     }
     @discardableResult
     public static func getWorldPosition(_ objectID: Int32, buffer: inout [Double]) -> Bool {
-      buffer.withUnsafeMutableBufferPointer { ptr in
-        three_getWorldPosition(objectID, buffer: ptr.baseAddress!)
-      }
+      three_getWorldPosition(objectID, buffer: &buffer)
     }
     @discardableResult
     public static func getScale(_ objectID: Int32, buffer: inout [Double]) -> Bool {
-      buffer.withUnsafeMutableBufferPointer { ptr in
-        three_getScale(objectID, buffer: ptr.baseAddress!)
-      }
+      three_getScale(objectID, buffer: &buffer)
     }
     @discardableResult
     public static func getWorldScale(_ objectID: Int32, buffer: inout [Double]) -> Bool {
-      buffer.withUnsafeMutableBufferPointer { ptr in
-        three_getWorldScale(objectID, buffer: ptr.baseAddress!)
-      }
+      three_getWorldScale(objectID, buffer: &buffer)
     }
     public static func setVisible(_ objectID: Int32, _ visible: Int32) {
       three_setVisible(objectID, visible)
@@ -442,6 +592,12 @@
     public static func removeFromParent(_ objectID: Int32) {
       three_removeFromParent(objectID)
     }
+    public static func release(_ objectID: Int32) {
+      three_release(objectID)
+    }
+    public static func dispose(_ objectID: Int32) {
+      three_dispose(objectID)
+    }
     public static func updateMatrixWorld(_ objectID: Int32) {
       three_updateMatrixWorld(objectID)
     }
@@ -461,6 +617,9 @@
       -> Int32
     {
       three_traverseScene(sceneID, meshBuffer: &meshBuffer, bufferSize: bufferSize)
+    }
+    public static func traverseScene(_ sceneID: Int32, meshBuffer: inout [Int32]) -> Int32 {
+      three_traverseScene(sceneID, meshBuffer: &meshBuffer)
     }
     public static func cloneGeometry(_ meshID: Int32) -> Int32 {
       three_cloneGeometry(meshID)
@@ -482,9 +641,7 @@
     }
     @discardableResult
     public static func computeBoundingBox(_ objectID: Int32, buffer: inout [Double]) -> Bool {
-      buffer.withUnsafeMutableBufferPointer { ptr in
-        three_computeBoundingBox(objectID, buffer: ptr.baseAddress!)
-      }
+      three_computeBoundingBox(objectID, buffer: &buffer)
     }
     public static func getMeshTexture(_ meshID: Int32) -> Int32 {
       three_getMeshTexture(meshID)

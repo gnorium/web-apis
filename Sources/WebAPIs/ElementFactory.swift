@@ -1,4 +1,17 @@
 import WebTypes
+
+internal enum ElementFactoryTagReader {
+  static let initialTagBufferCapacity = 64
+
+  static func readTagName(
+    initialCapacity: Int = initialTagBufferCapacity,
+    read: (UnsafeMutablePointer<UInt8>, Int32) -> Int32
+  ) -> String {
+    ThreeJSBridgeValidation.readGrowableUTF8String(
+      initialCapacity: initialCapacity, read: read)
+  }
+}
+
 #if CLIENT
   import EmbeddedSwiftUtilities
   import HTMLBuilder
@@ -10,11 +23,10 @@ import WebTypes
       guard id >= 0 else {
         return HTML.HTMLElement(id: -1)
       }
-      var buffer = [UInt8](repeating: 0, count: 64)
-      let len = element_getTagName(id, &buffer, 64)
-      if len > 0 {
-        let tagName = String(decoding: buffer[0..<Int(len)], as: UTF8.self)
-
+      let tagName = ElementFactoryTagReader.readTagName { buffer, capacity in
+        element_getTagName(id, buffer, capacity)
+      }
+      if !stringIsEmpty(tagName) {
         if stringEquals(tagName, "INPUT") {
           return HTML.HTMLInputElement(id: id)
         } else if stringEquals(tagName, "TEXTAREA") {
