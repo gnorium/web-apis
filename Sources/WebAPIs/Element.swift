@@ -5,19 +5,10 @@
   import HTMLBuilder
   import WebTypes
 
-  extension DOM.Element: EventTargeting {
-    public var style: CSSStyleProperties {
-      return CSSStyleProperties(elementID: id)
-    }
-
-    public var dataset: DOMStringMap {
-      return DOMStringMap(elementID: id)
-    }
-
-    public var classList: DOMTokenList {
-      return DOMTokenList(elementID: id)
-    }
-
+  extension DOM.Node {
+    /// Live browser `Node.textContent` for any bridged DOM node (`DOM.Element`,
+    /// `DOM.Text`, `DOM.DocumentFragment`, etc.). Single unambiguous non-optional
+    /// `String` property (HTML serialization lives on `HTMLContent.serializedTextContent`).
     public var textContent: String {
       get {
         // Grows to fit. The bridge answers a too-small buffer with
@@ -53,6 +44,38 @@
           }
         }
       }
+    }
+  }
+
+  // Compile-time regression guard (Audit #11 P1-01): verifies every expression form
+  // resolves unambiguously to the live `DOM.Node.textContent: String` bridge property
+  // rather than an optional HTML serialization default.
+  @inline(never)
+  internal func _verifyUnambiguousNodeTextContent(
+    _ element: DOM.Element,
+    _ optionalElement: DOM.Element?,
+    _ node: DOM.Node,
+    _ text: DOM.Text
+  ) -> (String, String?, String, String, String) {
+    let direct: String = element.textContent
+    let promotedOptional: String? = element.textContent
+    let chainedCoalesced: String = optionalElement?.textContent ?? ""
+    let baseNode: String = node.textContent
+    let textNode: String = text.textContent
+    return (direct, promotedOptional, chainedCoalesced, baseNode, textNode)
+  }
+
+  extension DOM.Element: EventTargeting {
+    public var style: CSSStyleProperties {
+      return CSSStyleProperties(elementID: id)
+    }
+
+    public var dataset: DOMStringMap {
+      return DOMStringMap(elementID: id)
+    }
+
+    public var classList: DOMTokenList {
+      return DOMTokenList(elementID: id)
     }
 
     /// Number of direct element children—the DOM's own `childElementCount`.

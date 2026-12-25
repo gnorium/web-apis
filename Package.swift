@@ -46,6 +46,7 @@ let package = Package(
         "WebAPIs",
         .product(name: "WebTypes", package: "web-types"),
         .product(name: "DOMBuilder", package: "web-builders"),
+        .product(name: "HTMLBuilder", package: "web-builders"),
       ]
     ),
   ]

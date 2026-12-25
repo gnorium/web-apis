@@ -1,4 +1,5 @@
 import DOMBuilder
+import HTMLBuilder
 import Testing
 import WebTypes
 
@@ -183,5 +184,19 @@ struct AstraWebAPIsAuditTests {
     #expect(DOMStringMap.attributeName(for: "fooBar") == "data-foo-bar")
     #expect(DOMStringMap.attributeName(for: "service-id") == "data-service-id")
     #expect(DOMStringMap.attributeName(for: "") == "data-")
+  }
+
+  // MARK: - P1-01: Unambiguous HTMLContent.serializedTextContent separation
+
+  @Test func htmlContentUsesSerializedTextContentWithoutShadowingDOMTextContent() {
+    let textNode = DOM.Text("ok")
+    let element = DOM.Element(id: 1)
+    let optionalElement: DOM.Element? = element
+    let baseNode: DOM.Node = textNode
+
+    #expect(textNode.serializedTextContent == "ok")
+    #expect(baseNode.serializedTextContent == "ok")
+    #expect(element.serializedTextContent == nil)
+    #expect(optionalElement?.serializedTextContent == nil)
   }
 }
