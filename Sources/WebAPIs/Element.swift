@@ -442,6 +442,41 @@
       }
     }
 
+    /// The same, posting a URL-encoded form body in a named group a later
+    /// `Fragments.abort(group)` cancels: an aborted load calls back `false`.
+    public func loadFragment(
+      _ url: String, postingBody body: String, group: String,
+      _ callback: @escaping @Sendable (Bool) -> Void
+    ) {
+      let callbackID = CallbackRegistry.registerOnce { result in
+        callback(stringEquals(result.toString(), "ok"))
+      }
+      var urlBuffer = Array(url.utf8)
+      urlBuffer.append(0)
+      var bodyBuffer = Array(body.utf8)
+      bodyBuffer.append(0)
+      var groupBuffer = Array(group.utf8)
+      groupBuffer.append(0)
+      urlBuffer.withUnsafeBufferPointer { urlPtr in
+        bodyBuffer.withUnsafeBufferPointer { bodyPtr in
+          groupBuffer.withUnsafeBufferPointer { groupPtr in
+            urlPtr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: urlBuffer.count) { urlPointer in
+              bodyPtr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: bodyBuffer.count) { bodyPointer in
+                groupPtr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: groupBuffer.count) { groupPointer in
+                  element_loadFragmentPostingBodyInGroup(
+                    id,
+                    urlPointer, Int32(url.utf8.count),
+                    bodyPointer, Int32(body.utf8.count),
+                    groupPointer, Int32(group.utf8.count),
+                    Int32(callbackID))
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
     /// The same, posting a form's fields as the fetch's body—what `fetch`
     /// sends given `new FormData(form)`—so a text being edited is sent from
     /// the page itself and never passes through wasm memory either.
@@ -715,6 +750,12 @@
   func element_loadFragmentInGroup(
     _ elementID: Int32, _ urlPointer: UnsafePointer<CChar>, _ urlLen: Int32, _ groupPointer: UnsafePointer<CChar>,
     _ groupLen: Int32, _ callbackID: Int32)
+
+  @_extern(wasm, module: "env", name: "element_loadFragmentPostingBodyInGroup")
+  func element_loadFragmentPostingBodyInGroup(
+    _ elementID: Int32, _ urlPointer: UnsafePointer<CChar>, _ urlLen: Int32,
+    _ bodyPointer: UnsafePointer<CChar>, _ bodyLen: Int32,
+    _ groupPointer: UnsafePointer<CChar>, _ groupLen: Int32, _ callbackID: Int32)
 
   @_extern(wasm, module: "env", name: "fragments_abort")
   func fragments_abort(_ groupPointer: UnsafePointer<CChar>, _ groupLen: Int32)
