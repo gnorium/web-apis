@@ -205,41 +205,17 @@
       _ url: String, method: String = "GET", body: String? = nil,
       _ callback: @escaping @Sendable (FetchResponse) -> Void
     ) {
-      let callbackID = CallbackRegistry.registerOnce { result in
-        callback(FetchResponse(jsonString: result.toString()))
+      let headers: [(String, String)]
+      let requestBody: RequestInit.Body?
+      if let body {
+        headers = [("Content-Type", "application/x-www-form-urlencoded")]
+        requestBody = stringIsEmpty(body) ? nil : .text(body)
+      } else {
+        headers = []
+        requestBody = nil
       }
-
-      var urlBuffer = Array(url.utf8)
-      urlBuffer.append(0)
-      var methodBuffer = Array(method.utf8)
-      methodBuffer.append(0)
-
-      urlBuffer.withUnsafeBufferPointer { urlPtr in
-        urlPtr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: urlBuffer.count) {
-          urlPointer in
-          methodBuffer.withUnsafeBufferPointer { methodPtr in
-            methodPtr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: methodBuffer.count) {
-              methodPointer in
-              if let body = body {
-                var bodyBuffer = Array(body.utf8)
-                bodyBuffer.append(0)
-                bodyBuffer.withUnsafeBufferPointer { bodyPtr in
-                  bodyPtr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: bodyBuffer.count)
-                  { bodyPointer in
-                    window_fetch(
-                      urlPointer, Int32(urlBuffer.count - 1), methodPointer,
-                      Int32(methodBuffer.count - 1), bodyPointer, Int32(bodyBuffer.count - 1),
-                      Int32(callbackID))
-                  }
-                }
-              } else {
-                window_fetch(
-                  urlPointer, Int32(urlBuffer.count - 1), methodPointer,
-                  Int32(methodBuffer.count - 1), nil, 0, Int32(callbackID))
-              }
-            }
-          }
-        }
+      fetch(url, RequestInit(method: method, headers: headers, body: requestBody)) { response in
+        callback(FetchResponse(jsonString: response.text, status: response.status))
       }
     }
 
@@ -351,22 +327,18 @@
       history_setScrollRestoration(manual ? 1 : 0)
     }
 
-    public func replaceURL(_ url: String) {
+    /// Replaces the current URL via `history.replaceState(history.state, "", url)`,
+    /// preserving any existing history state. Returns `true` when the browser
+    /// accepted the replacement and `false` if refused (e.g. cross-origin URL).
+    @discardableResult
+    public func replaceURL(_ url: String) -> Bool {
       var buffer = Array(url.utf8)
       buffer.append(0)
-      buffer.withUnsafeBufferPointer { ptr in
+      return buffer.withUnsafeBufferPointer { ptr in
         ptr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
-          history_replaceURL(pointer, Int32(buffer.count - 1))
+          history_replaceURL(pointer, Int32(buffer.count - 1)) != 0
         }
       }
-    }
-  }
-
-  public struct FetchResponse: Sendable {
-    public let jsonString: String
-
-    public func text() -> String {
-      jsonString
     }
   }
 
@@ -381,11 +353,6 @@
 
   @_extern(wasm, module: "env", name: "window_confirm")
   func window_confirm(_ messagePointer: UnsafePointer<CChar>, _ messageLen: Int32) -> Int32
-
-  @_extern(wasm, module: "env", name: "window_fetch")
-  func window_fetch(
-    _ urlPointer: UnsafePointer<CChar>, _ urlLen: Int32, _ methodPointer: UnsafePointer<CChar>,
-    _ methodLen: Int32, _ bodyPointer: UnsafePointer<CChar>?, _ bodyLen: Int32, _ callbackID: Int32)
 
   @_extern(wasm, module: "env", name: "window_matchMedia")
   func window_matchMedia(_ queryPointer: UnsafePointer<CChar>, _ queryLen: Int32) -> Int32
@@ -450,7 +417,7 @@
   func history_setScrollRestoration(_ manual: Int32)
 
   @_extern(wasm, module: "env", name: "history_replaceURL")
-  func history_replaceURL(_ urlPointer: UnsafePointer<CChar>, _ urlLen: Int32)
+  func history_replaceURL(_ urlPointer: UnsafePointer<CChar>, _ urlLen: Int32) -> Int32
 
   @_extern(wasm, module: "env", name: "window_performanceNow")
   func window_performanceNow() -> Double

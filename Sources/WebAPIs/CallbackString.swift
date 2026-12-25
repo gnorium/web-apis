@@ -1,59 +1,144 @@
+import EmbeddedSwiftUtilities
 import WebTypes
 #if CLIENT
   import DOMBuilder
+#endif
 
-  public struct CallbackString: @unchecked Sendable {
-    let ptr: UnsafePointer<CChar>
-    public let len: Int
+/// Owned, UTF-8 callback payload copied immediately out of any transient WASM
+/// bridge buffer before JavaScript releases the temporary allocation.
+///
+/// Storing owned bytes guarantees that escaping closures or retained `Event`
+/// values can never dereference freed WASM linear memory, and makes
+/// `CallbackString` genuinely `Sendable`.
+public struct CallbackString: Sendable {
+  private let nullTerminatedBytes: [UInt8]
+  public let len: Int
 
-    public var isEmpty: Bool {
-      return len == 0
-    }
+  public static let empty = CallbackString(bytes: [])
 
-    public func equals(_ literal: StaticString) -> Bool {
-      guard len == literal.utf8CodeUnitCount else { return false }
-      return literal.withUTF8Buffer { litBuffer in
-        for i in 0..<len {
-          if ptr[i] != CChar(bitPattern: litBuffer[i]) {
-            return false
-          }
-        }
-        return true
+  /// Copies `len` bytes from `ptr` into owned storage with a trailing NUL byte.
+  public init(copying ptr: UnsafePointer<CChar>, len: Int) {
+    let safeLen = len > 0 ? len : 0
+    var storage: [UInt8] = []
+    storage.reserveCapacity(safeLen + 1)
+    if safeLen > 0 {
+      for i in 0..<safeLen {
+        storage.append(UInt8(bitPattern: ptr[i]))
       }
     }
+    storage.append(0)
+    self.nullTerminatedBytes = storage
+    self.len = safeLen
+  }
 
-    public func withCString<R>(_ body: (UnsafePointer<CChar>) -> R) -> R {
-      return body(ptr)
+  /// Copies `len` bytes from `ptr` into owned storage immediately.
+  public init(ptr: UnsafePointer<CChar>, len: Int) {
+    self.init(copying: ptr, len: len)
+  }
+
+  /// Creates an owned callback payload from raw UTF-8 bytes (preserving
+  /// interior NUL bytes and leading BOM scalars).
+  public init(bytes: [UInt8]) {
+    var storage: [UInt8] = []
+    storage.reserveCapacity(bytes.count + 1)
+    storage.append(contentsOf: bytes)
+    storage.append(0)
+    self.nullTerminatedBytes = storage
+    self.len = bytes.count
+  }
+
+  /// Creates an owned callback payload from a Swift `String`.
+  public init(_ string: String) {
+    self.init(bytes: Array(string.utf8))
+  }
+
+  public var isEmpty: Bool {
+    len == 0
+  }
+
+  public var utf8Bytes: ArraySlice<UInt8> {
+    nullTerminatedBytes[0..<len]
+  }
+
+  public func equals(_ literal: StaticString) -> Bool {
+    guard len == literal.utf8CodeUnitCount else { return false }
+    return literal.withUTF8Buffer { litBuffer in
+      for i in 0..<len {
+        if nullTerminatedBytes[i] != litBuffer[i] {
+          return false
+        }
+      }
+      return true
     }
+  }
 
-    public func toString() -> String {
-      let buffer = UnsafeBufferPointer(start: ptr, count: len)
-      let bytes = Array(buffer).map { UInt8(bitPattern: $0) }
-      return String(decoding: bytes, as: UTF8.self)
+  public func withCString<R>(_ body: (UnsafePointer<CChar>) -> R) -> R {
+    nullTerminatedBytes.withUnsafeBufferPointer { buffer in
+      buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { ptr in
+        body(ptr)
+      }
     }
+  }
 
+  public func withUTF8CString<R>(_ body: (UnsafePointer<CChar>, Int32) -> R) -> R {
+    let byteCount = Int32(len)
+    return nullTerminatedBytes.withUnsafeBufferPointer { buffer in
+      buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { ptr in
+        body(ptr, byteCount)
+      }
+    }
+  }
+
+  public func withUTF8Bytes<R>(_ body: (UnsafeBufferPointer<UInt8>) -> R) -> R {
+    let byteCount = len
+    return nullTerminatedBytes.withUnsafeBufferPointer { buffer in
+      body(UnsafeBufferPointer(start: buffer.baseAddress, count: byteCount))
+    }
+  }
+
+  public func toString() -> String {
+    guard len > 0 else { return "" }
+    return String(decoding: nullTerminatedBytes[0..<len], as: UTF8.self)
+  }
+}
+
+#if CLIENT
+  extension CallbackString {
     // Event properties (matching JavaScript event API)
     public var key: String {
+      guard !isEmpty else { return "" }
       var buffer = [CChar](repeating: 0, count: 256)
-      let written = event_key(ptr, Int32(len), &buffer, 256)
+      let written = withUTF8CString { ptr, count in
+        event_key(ptr, count, &buffer, 256)
+      }
       if written > 0 {
-        let bytes = buffer.prefix(Int(written)).map { UInt8(bitPattern: $0) }
+        let clamped = min(Int(written), 256)
+        let bytes = buffer.prefix(clamped).map { UInt8(bitPattern: $0) }
         return String(decoding: bytes, as: UTF8.self)
       }
       return ""
     }
 
     public func preventDefault() {
-      event_preventDefault(ptr, Int32(len))
+      guard !isEmpty else { return }
+      withUTF8CString { ptr, count in
+        event_preventDefault(ptr, count)
+      }
     }
 
     public func stopPropagation() {
-      event_stopPropagation(ptr, Int32(len))
+      guard !isEmpty else { return }
+      withUTF8CString { ptr, count in
+        event_stopPropagation(ptr, count)
+      }
     }
 
     public var target: DOM.Element? {
-      let targetID = event_target(ptr, Int32(len))
-      return targetID >= 0 ? DOM.Element(id: targetID) : nil
+      guard !isEmpty else { return nil }
+      let targetID = withUTF8CString { ptr, count in
+        event_target(ptr, count)
+      }
+      return targetID >= 0 ? ElementFactory.create(id: targetID) : nil
     }
 
     /// Returns the string `detail` of the CustomEvent stored in the JS events map,
@@ -62,17 +147,26 @@ import WebTypes
     public var optionalDetail: String? {
       guard len > 0 else { return nil }
       var capacity = 4096
-      while true {
+      var attempts = 0
+      while attempts < 8 {
+        attempts += 1
         var buffer = [CChar](repeating: 0, count: capacity)
-        let written = event_detail(ptr, Int32(len), &buffer, Int32(capacity))
+        let written = withUTF8CString { ptr, count in
+          event_detail(ptr, count, &buffer, Int32(capacity))
+        }
         if written == -1 { return nil }
         if written < -1 {
-          capacity = Int(-written)
+          guard written > Int32.min else { return nil }
+          let needed = Int(-written)
+          guard needed > capacity, needed <= 16 * 1024 * 1024 else { return nil }
+          capacity = needed
           continue
         }
-        let bytes = buffer.prefix(Int(written)).map { UInt8(bitPattern: $0) }
+        let clamped = min(Int(written), capacity)
+        let bytes = buffer.prefix(clamped).map { UInt8(bitPattern: $0) }
         return String(decoding: bytes, as: UTF8.self)
       }
+      return nil
     }
 
     public var detail: String {
@@ -80,20 +174,32 @@ import WebTypes
     }
 
     public var clientX: Double {
-      event_clientX(ptr, Int32(len))
+      guard !isEmpty else { return 0 }
+      return withUTF8CString { ptr, count in
+        event_clientX(ptr, count)
+      }
     }
 
     public var clientY: Double {
-      event_clientY(ptr, Int32(len))
+      guard !isEmpty else { return 0 }
+      return withUTF8CString { ptr, count in
+        event_clientY(ptr, count)
+      }
     }
 
     public var deltaY: Double {
-      event_deltaY(ptr, Int32(len))
+      guard !isEmpty else { return 0 }
+      return withUTF8CString { ptr, count in
+        event_deltaY(ptr, count)
+      }
     }
 
     public var relatedTarget: DOM.Element? {
-      let targetID = event_relatedTarget(ptr, Int32(len))
-      return targetID >= 0 ? DOM.Element(id: targetID) : nil
+      guard !isEmpty else { return nil }
+      let targetID = withUTF8CString { ptr, count in
+        event_relatedTarget(ptr, count)
+      }
+      return targetID >= 0 ? ElementFactory.create(id: targetID) : nil
     }
   }
 #endif

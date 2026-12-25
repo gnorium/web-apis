@@ -7,6 +7,9 @@ import WebTypes
   internal struct ElementFactory {
     /// Creates the appropriate DOM.Element subclass based on the DOM tag name
     internal static func create(id: Int32) -> DOM.Element {
+      guard id >= 0 else {
+        return HTML.HTMLElement(id: -1)
+      }
       var buffer = [UInt8](repeating: 0, count: 64)
       let len = element_getTagName(id, &buffer, 64)
       if len > 0 {

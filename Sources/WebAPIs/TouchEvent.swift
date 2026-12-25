@@ -2,7 +2,7 @@
   import DOMBuilder
   import WebTypes
 
-  public struct TouchEvent: @unchecked Sendable {
+  public struct TouchEvent: Sendable {
     public let event: CallbackString
 
     public init(_ event: CallbackString) {
@@ -29,15 +29,24 @@
 
     /// Active touch points on the target (`touches.length`).
     public var touchCount: Int {
-      Int(event_touchCount(event.ptr, Int32(event.len)))
+      guard !event.isEmpty else { return 0 }
+      return Int(event.withUTF8CString { ptr, len in
+        event_touchCount(ptr, len)
+      })
     }
 
     public func touchClientX(_ index: Int) -> Double {
-      event_touchClientX(event.ptr, Int32(event.len), Int32(index))
+      guard !event.isEmpty else { return 0 }
+      return event.withUTF8CString { ptr, len in
+        event_touchClientX(ptr, len, Int32(index))
+      }
     }
 
     public func touchClientY(_ index: Int) -> Double {
-      event_touchClientY(event.ptr, Int32(event.len), Int32(index))
+      guard !event.isEmpty else { return 0 }
+      return event.withUTF8CString { ptr, len in
+        event_touchClientY(ptr, len, Int32(index))
+      }
     }
 
     public func preventDefault() {

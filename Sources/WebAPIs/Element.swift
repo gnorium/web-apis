@@ -107,7 +107,7 @@
       let callbackID = CallbackRegistry.register { payload in
         handler(Event(payload: payload))
       }
-      event.withUTF8Buffer { buffer in
+      let registered = event.withUTF8Buffer { buffer in
         buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
           element_addEventListener(
             id, pointer, Int32(buffer.count), Int32(callbackID),
@@ -116,10 +116,15 @@
           )
         }
       }
+      if registered == 0 {
+        CallbackRegistry.unregister(callbackID)
+        return -1
+      }
       return Int32(callbackID)
     }
 
     public func removeEventListener(_ event: StaticString, _ callbackID: Int32) {
+      guard callbackID >= 0 else { return }
       event.withUTF8Buffer { buffer in
         buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
           element_removeEventListener(id, pointer, Int32(buffer.count), callbackID)
@@ -344,7 +349,7 @@
 
     public func fetch(_ url: String, _ callback: @escaping @Sendable (String?) -> Void) {
       window.fetch(url) { response in
-        callback(response.jsonString)
+        callback(response.ok ? response.jsonString : nil)
       }
     }
 
@@ -453,6 +458,10 @@
       element_appendChild(id, child.id)
     }
 
+    /// `Node.removeChild(child)`: detaches `child` from this element without
+    /// invalidating its bridge handle, so a retained Swift wrapper can be
+    /// reinserted later. Call `child.forgetIfDetached()` when permanently
+    /// discarding a detached node to release its handle and listeners.
     public func removeChild(_ child: DOM.Element) {
       element_removeChild(id, child.id)
     }
@@ -565,13 +574,13 @@
       element_requestFullscreen(Int32(id), Int32(callbackID))
     }
 
-    /// `showPopover()`: the element into the top layer—over everything on
-    /// the page whatever its z-index or the stacking context it stands
-    /// in, as a modal dialog goes—with its `::backdrop` right under it;
-    /// the page behind stays live, and a `manual` popover stays until
-    /// `hidePopover`. It needs a `popover` attribute. `true` once shown;
-    /// `false` where the platform would throw (no attribute, not in the
-    /// page, already shown) or has no Popover API.
+    /// `showPopover()`: moves the element into the top layer—over everything on
+    /// the page whatever its z-index or stacking context—with its `::backdrop`
+    /// right under it; the page behind stays live, and a `manual` popover stays
+    /// until `hidePopover`. It needs a `popover` attribute. Returns `true` only
+    /// when the element actually matches `:popover-open` after the call (so a
+    /// canceled opening `beforetoggle` returns `false`, as do refused calls or
+    /// browsers without the Popover API).
     @discardableResult
     public func showPopover() -> Bool {
       element_showPopover(Int32(id)) != 0
@@ -609,7 +618,7 @@
   @_extern(wasm, module: "env", name: "element_addEventListener")
   func element_addEventListener(
     _ elementID: Int32, _ eventPointer: UnsafePointer<CChar>, _ eventLen: Int32, _ callbackID: Int32, _ capture: Int32, _ passive: Int32
-  )
+  ) -> Int32
 
   @_extern(wasm, module: "env", name: "element_removeEventListener")
   func element_removeEventListener(

@@ -37,12 +37,16 @@ let package = Package(
         .enableUpcomingFeature("StrictConcurrency"),
         .enableExperimentalFeature("Extern", .when(platforms: [.wasi])),
         .define("CLIENT", .when(platforms: [.wasi])),
-        .define("SERVER", .when(platforms: [.macOS, .linux, .windows])),
+        .define("SERVER", .when(platforms: [.macOS, .linux, .windows, .iOS, .tvOS, .watchOS, .visionOS])),
       ]
     ),
     .testTarget(
       name: "WebAPIsTests",
-      dependencies: ["WebAPIs"]
+      dependencies: [
+        "WebAPIs",
+        .product(name: "WebTypes", package: "web-types"),
+        .product(name: "DOMBuilder", package: "web-builders"),
+      ]
     ),
   ]
 )

@@ -1,7 +1,15 @@
 #if CLIENT
   import EmbeddedSwiftUtilities
 
-  /// A wrapper for EventSource (Server-Sent Events)
+  /// Application-specific Server-Sent Events stream wrapper over the browser's
+  /// `EventSource` API for Gnorium's named event protocol (`start`, `chunk`,
+  /// `lemma-error`, `done`, `error`).
+  ///
+  /// The JS bridge batches `chunk` frames on animation frames (falling back to
+  /// timers in background tabs) in strict global FIFO arrival order, preserves
+  /// all incoming metadata fields (including `image` and `lemma` together), and
+  /// bounds queued frames/bytes by flushing the oldest frames synchronously when
+  /// the queue reaches its cap so authoritative stream data is never dropped.
   public final class EventSource: @unchecked Sendable {
     private final class CallbackHandles: @unchecked Sendable {
       var ids: [Int32] = []
@@ -21,13 +29,13 @@
     private let handles: CallbackHandles
     private var isClosed = false
 
-    /// Create an EventSource connection to the given URL
+    /// Create an EventSource connection to the given URL.
     /// - Parameters:
     ///   - url: The SSE endpoint URL
     ///   - onStart: Called when the 'start' event is received
-    ///   - onChunk: Called when a 'chunk' event is received
-    ///   - onDone: Called when the 'done' event is received
-    ///   - onError: Called when an error occurs
+    ///   - onChunk: Called when a 'chunk' event is received (in global FIFO order)
+    ///   - onDone: Called when the 'done' event is received after queued chunks drain
+    ///   - onError: Called when a connection error occurs
     public init(
       url: String,
       onStart: @escaping @Sendable (String) -> Void,
@@ -79,7 +87,7 @@
       }
     }
 
-    /// Close the EventSource connection
+    /// Close the EventSource connection and unregister all Swift callbacks.
     public func close() {
       guard !isClosed else { return }
       isClosed = true

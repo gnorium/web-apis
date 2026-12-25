@@ -1,7 +1,50 @@
+import EmbeddedSwiftUtilities
 import WebTypes
-#if CLIENT
-  import EmbeddedSwiftUtilities
 
+/// Response wrapper for `window.fetch(_:method:body:_:)`, carrying raw
+/// response text (without JS JSON re-parsing/re-serialization) and HTTP status.
+public struct FetchResponse: Sendable {
+  public let status: Int
+  public let jsonString: String
+
+  public var ok: Bool { status >= 200 && status < 300 }
+
+  public init(jsonString: String, status: Int = 200) {
+    self.status = status
+    self.jsonString = jsonString
+  }
+
+  public func text() -> String {
+    jsonString
+  }
+}
+
+/// Wire parser for the `"<status>\n<body>"` payload returned by
+/// `window_fetchRequest`. Preserves exact raw UTF-8 response bytes (including
+/// 64-bit JSON integers, empty 204 bodies, and non-JSON text).
+internal enum FetchWireFormat {
+  static func parse(_ payload: CallbackString) -> (status: Int, text: String) {
+    let bytes = payload.utf8Bytes
+    var status = 0
+    var index = bytes.startIndex
+    while index < bytes.endIndex {
+      let byte = bytes[index]
+      if byte == 10 { break }  // '\n'
+      if byte >= 48 && byte <= 57 {
+        status = status * 10 + Int(byte - 48)
+      }
+      index += 1
+    }
+    let bodyStart = index < bytes.endIndex ? index + 1 : bytes.endIndex
+    let bodyText =
+      bodyStart < bytes.endIndex
+      ? String(decoding: bytes[bodyStart..<bytes.endIndex], as: UTF8.self)
+      : ""
+    return (status: status, text: bodyText)
+  }
+}
+
+#if CLIENT
   /// The Fetch standard's `RequestInit`, as far as the page uses it: the
   /// method, the headers, and a body of text or a `FormData` (sent as
   /// `multipart/form-data`, its boundary chosen by the browser, so no
@@ -31,28 +74,21 @@ import WebTypes
     public let status: Int
     public let text: String
 
+    public init(status: Int, text: String) {
+      self.status = status
+      self.text = text
+    }
+
     public var ok: Bool { status >= 200 && status < 300 }
   }
 
   extension Window {
     /// `fetch(url, init)`, then `response.text()`: the callback has the
-    /// status and the body.
+    /// status and the exact raw response body text.
     public func fetch(_ url: String, _ options: RequestInit, _ callback: @escaping @Sendable (Response) -> Void) {
       let callbackID = CallbackRegistry.registerOnce { result in
-        // "<status>\n<body>"
-        var status = 0
-        var index = 0
-        while index < result.len {
-          let byte = UInt8(bitPattern: result.ptr[index])
-          if byte == 10 { break }
-          if byte >= 48 && byte <= 57 { status = status * 10 + Int(byte - 48) }
-          index += 1
-        }
-        let start = index < result.len ? index + 1 : result.len
-        let bytes = UnsafeBufferPointer(start: result.ptr + start, count: result.len - start).map {
-          UInt8(bitPattern: $0)
-        }
-        callback(Response(status: status, text: String(decoding: bytes, as: UTF8.self)))
+        let parsed = FetchWireFormat.parse(result)
+        callback(Response(status: parsed.status, text: parsed.text))
       }
       // Headers encoded as a JSON array of [name, value, ...] strings so CR/LF cannot split pairs.
       var headerText: [UInt8] = []

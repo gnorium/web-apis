@@ -1,25 +1,65 @@
+import EmbeddedSwiftUtilities
 import WebTypes
 #if CLIENT
   import DOMBuilder
-  import EmbeddedSwiftUtilities
+#endif
 
-  @dynamicMemberLookup
-  public final class DOMStringMap: @unchecked Sendable {
-    let elementID: Int32
+@dynamicMemberLookup
+public final class DOMStringMap: Sendable {
+  let elementID: Int32
 
-    public init(elementID: Int32) {
-      self.elementID = elementID
+  public init(elementID: Int32) {
+    self.elementID = elementID
+  }
+
+  /// Converts a dataset property name to its attribute suffix following the
+  /// HTML Living Standard `dataset` algorithm: every ASCII uppercase letter
+  /// (`A`–`Z`), including at index 0, is replaced by `"-"` followed by its
+  /// ASCII lowercase letter (e.g. `"Foo"` -> `"-foo"`, `"fooBar"` -> `"foo-bar"`).
+  public static func camelToKebab(_ str: String) -> String {
+    var result: [UInt8] = []
+    result.reserveCapacity(str.utf8.count)
+    let usedContiguous: Bool = str.utf8.withContiguousStorageIfAvailable { ptr in
+      for i in 0..<ptr.count {
+        let char = ptr[i]
+        if char >= 65 && char <= 90 {  // A-Z
+          result.append(45)  // '-'
+          result.append(char + 32)  // to lowercase
+        } else {
+          result.append(char)
+        }
+      }
+      return true
+    } ?? false
+
+    if !usedContiguous {
+      for char in str.utf8 {
+        if char >= 65 && char <= 90 {  // A-Z
+          result.append(45)  // '-'
+          result.append(char + 32)
+        } else {
+          result.append(char)
+        }
+      }
     }
 
+    return String(decoding: result, as: UTF8.self)
+  }
+
+  /// Converts a dataset key to its full HTML `data-*` attribute name
+  /// (e.g. `"Foo"` -> `"data--foo"`, `"fooBar"` -> `"data-foo-bar"`).
+  public static func attributeName(for key: String) -> String {
+    stringJoin(["data-", camelToKebab(key)], separator: "")
+  }
+
+  #if CLIENT
     public subscript(key: String) -> String? {
       get {
-        let kebabCase = camelToKebab(key)
-        let attributeName = "data-\(kebabCase)"
+        let attributeName = Self.attributeName(for: key)
         return DOM.Element(id: elementID).getAttribute(attributeName)
       }
       set {
-        let kebabCase = camelToKebab(key)
-        let attributeName = stringJoin(["data-", kebabCase], separator: "")
+        let attributeName = Self.attributeName(for: key)
         guard let value = newValue else {
           DOM.Element(id: elementID).removeAttribute(attributeName)
           return
@@ -46,44 +86,15 @@ import WebTypes
     }
 
     public subscript(dynamicMember key: String) -> DatasetPropertySetter {
-      return DatasetPropertySetter(elementID: elementID, attribute: "data-\(camelToKebab(key))")
+      return DatasetPropertySetter(elementID: elementID, attribute: Self.attributeName(for: key))
     }
 
     public func getAttribute(_ key: String) -> String? {
       return self[key]
     }
-
-    private func camelToKebab(_ str: String) -> String {
-      var result: [UInt8] = []
-      str.utf8.withContiguousStorageIfAvailable { ptr in
-        for i in 0..<ptr.count {
-          let char = ptr[i]
-          if char >= 65 && char <= 90 {  // A-Z
-            if i > 0 {
-              result.append(45)  // '-'
-            }
-            result.append(char + 32)  // to lowercase
-          } else {
-            result.append(char)
-          }
-        }
-      }
-
-      // Fallback if contiguous storage not available (rare for String)
-      if result.isEmpty {
-        for char in str.utf8 {
-          if char >= 65 && char <= 90 {  // A-Z
-            if !result.isEmpty {
-              result.append(45)  // '-'
-            }
-            result.append(char + 32)
-          } else {
-            result.append(char)
-          }
-        }
-      }
-
-      return String(decoding: result, as: UTF8.self)
+  #else
+    public subscript(dynamicMember key: String) -> String {
+      Self.attributeName(for: key)
     }
-  }
-#endif
+  #endif
+}

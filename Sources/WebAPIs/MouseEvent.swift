@@ -2,7 +2,7 @@
   import DOMBuilder
   import WebTypes
 
-  public struct MouseEvent: @unchecked Sendable {
+  public struct MouseEvent: Sendable {
     public let event: CallbackString
 
     public init(_ event: CallbackString) {

@@ -97,16 +97,23 @@
       return elementID >= 0 ? ElementFactory.create(id: elementID) : nil
     }
 
-    public func createElement(_ tagName: String) -> DOM.Element {
+    /// Failable variant of `createElement(_:)` for dynamic tag names: returns
+    /// `nil` if the browser rejects the tag name (e.g. `InvalidCharacterError`)
+    /// rather than crossing the WASM boundary with an uncaught exception.
+    public func tryCreateElement(_ tagName: String) -> DOM.Element? {
       var buffer = Array(tagName.utf8)
       buffer.append(0)
       return buffer.withUnsafeBufferPointer { bufferPtr in
         bufferPtr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) {
           pointer in
           let id = document_createElement(pointer, Int32(buffer.count - 1))
-          return ElementFactory.create(id: id)
+          return id >= 0 ? ElementFactory.create(id: id) : nil
         }
       }
+    }
+
+    public func createElement(_ tagName: String) -> DOM.Element {
+      tryCreateElement(tagName) ?? ElementFactory.create(id: -1)
     }
 
     public func createElement(_ tagName: StaticString) -> DOM.Element {
@@ -118,7 +125,9 @@
       }
     }
 
-    public func createElementNS(_ namespace: String, _ tagName: String) -> DOM.Element {
+    /// Failable variant of `createElementNS(_:_:)` for dynamic names: returns
+    /// `nil` if the browser rejects the namespace or qualified name.
+    public func tryCreateElementNS(_ namespace: String, _ tagName: String) -> DOM.Element? {
       var nsBuffer = Array(namespace.utf8)
       nsBuffer.append(0)
       var tagBuffer = Array(tagName.utf8)
@@ -132,11 +141,15 @@
               tagPointer in
               let id = document_createElementNS(
                 nsPointer, Int32(nsBuffer.count - 1), tagPointer, Int32(tagBuffer.count - 1))
-              return ElementFactory.create(id: id)
+              return id >= 0 ? ElementFactory.create(id: id) : nil
             }
           }
         }
       }
+    }
+
+    public func createElementNS(_ namespace: String, _ tagName: String) -> DOM.Element {
+      tryCreateElementNS(namespace, tagName) ?? ElementFactory.create(id: -1)
     }
 
     public func createElement(_ tag: HTML.TagName) -> DOM.Element {
@@ -150,8 +163,18 @@
       }
     }
 
+    /// Readiness-safe optional access to `document.body`.
+    public var optionalBody: DOM.Element? {
+      querySelector("body")
+    }
+
     public var body: DOM.Element {
       querySelector("body")!
+    }
+
+    /// Readiness-safe optional access to `document.documentElement` (`<html>`).
+    public var optionalDocumentElement: DOM.Element? {
+      querySelector(":root")
     }
 
     /// The root element, `<html>`. Its `clientWidth` and `clientHeight` are

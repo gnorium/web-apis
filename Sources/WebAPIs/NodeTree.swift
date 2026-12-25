@@ -1,7 +1,25 @@
-#if CLIENT
-  import DOMBuilder
-  import WebTypes
+import DOMBuilder
+import WebTypes
 
+extension DOM.Node {
+  /// `Node.isSameNode(other)`: whether both Swift wrappers refer to the same
+  /// bridge-registered browser DOM node. Separate DOM queries return fresh
+  /// Swift wrappers, so compare positive registered IDs rather than Swift
+  /// reference identity (`===`).
+  public func isSameNode(_ other: DOM.Node) -> Bool {
+    self.id == other.id && self.id > 0
+  }
+}
+
+extension DOM.Element {
+  /// `Node.isSameNode(other)` for `DOM.Element`: compares bridge-registered
+  /// positive numeric node IDs (`self.id == other.id && self.id > 0`).
+  public func isSameNode(_ other: DOM.Element) -> Bool {
+    self.id == other.id && self.id > 0
+  }
+}
+
+#if CLIENT
   extension DOM.TreeWalker {
     /// `firstChild()`: the walker's current node's first child shown, the
     /// walker moved to it; nil where it has none.
@@ -66,9 +84,10 @@
       return children
     }
 
-    /// Drops the bridge's handle on a node no longer in the document (no
-    /// DOM API: the bridge holds every node it has handed Swift until told).
-    /// A node still connected keeps its handle.
+    /// Explicitly disposes the bridge handle, listeners, and observers of a
+    /// detached node subtree (including nodes detached via `removeChild` or
+    /// never inserted after `createElement`/`cloneNode`). Connected nodes keep
+    /// their handles untouched.
     public func forgetIfDetached() {
       node_forgetIfDetached(id)
     }

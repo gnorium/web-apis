@@ -1,7 +1,9 @@
 #if SERVER
+  import DOMBuilder
+  import EmbeddedSwiftUtilities
   import WebTypes
 
-  public struct Event {
+  public struct Event: Sendable {
     /// Event type enum matching the Event.type DOM API
     public enum `Type`: String, Sendable {
       case click = "click"
@@ -153,13 +155,32 @@
     public static let close: StaticString = "close"
     public static let cancel: StaticString = "cancel"
 
-    // Event instance properties (Placeholder for server-side event objects if needed)
+    // Event instance properties
     public let detail: String
     public let targetID: Int32
+    public let payload: CallbackString
+
+    public var target: DOM.Element? {
+      targetID >= 0 ? DOM.Element(id: targetID) : nil
+    }
 
     public init(detail: String = "", targetID: Int32 = -1) {
       self.detail = detail
       self.targetID = targetID
+      self.payload = .empty
+    }
+
+    public init(payload: CallbackString) {
+      self.payload = payload
+      let stringValue = payload.toString()
+      if let colonIndex = stringIndexOfChar(stringValue, 58), colonIndex > 0 {  // 58 is ':'
+        let idStr = stringSubstring(stringValue, from: 0, to: colonIndex)
+        self.targetID = Int32(parseInt(idStr) ?? -1)
+        self.detail = stringSubstring(stringValue, from: colonIndex + 1)
+      } else {
+        self.targetID = -1
+        self.detail = stringValue
+      }
     }
   }
 #endif
@@ -169,7 +190,7 @@
   import EmbeddedSwiftUtilities
   import WebTypes
 
-  public struct Event {
+  public struct Event: Sendable {
     /// Event type enum matching the Event.type DOM API
     public enum `Type`: Sendable, RawRepresentable {
       case click
@@ -486,31 +507,36 @@
 
     // Event instance properties
     private let parsedDetail: String
-    private let targetID: Int32
+    private let snapshottedDetail: String?
+    public let targetID: Int32
     public let payload: CallbackString
 
     /// Returns the event detail. For CustomEvents dispatched via the JS bridge,
-    /// this calls event_detail() to retrieve the real .detail from the JS events map
-    /// (preserving an explicit empty string `""` without falling back to the callbackId).
-    /// Falls back to the parsed payload string for non-CustomEvent callbacks.
+    /// this reads `.detail` from the live JS event (or its dispatch-time
+    /// snapshot if the `Event` outlives dispatch), preserving an explicit empty
+    /// string `""` without falling back to the numeric dispatch handle.
     public var detail: String {
       if let bridgeDetail = payload.optionalDetail {
         return bridgeDetail
+      }
+      if let snapshottedDetail {
+        return snapshottedDetail
       }
       return parsedDetail
     }
 
     public init(detail: String = "", targetID: Int32 = -1) {
       self.parsedDetail = detail
+      self.snapshottedDetail = nil
       self.targetID = targetID
-      let emptyStart = UnsafeRawPointer(StaticString("").utf8Start).assumingMemoryBound(to: CChar.self)
-      self.payload = CallbackString(ptr: emptyStart, len: 0)
+      self.payload = .empty
     }
 
     public init(payload: CallbackString) {
       self.payload = payload
+      self.snapshottedDetail = payload.optionalDetail
       let stringValue = payload.toString()
-      // JS bridge passes "targetID:detail" for standard events
+      // Synthetic payloads may pass "targetID:detail".
       if let colonIndex = stringIndexOfChar(stringValue, 58), colonIndex > 0 {  // 58 is ':'
         let idStr = stringSubstring(stringValue, from: 0, to: colonIndex)
         self.targetID = Int32(parseInt(idStr) ?? -1)
@@ -522,36 +548,54 @@
     }
 
     public func preventDefault() {
-      event_preventDefault(payload.ptr, Int32(payload.len))
+      guard !payload.isEmpty else { return }
+      payload.withUTF8CString { ptr, len in
+        event_preventDefault(ptr, len)
+      }
     }
 
     public func stopPropagation() {
-      event_stopPropagation(payload.ptr, Int32(payload.len))
+      guard !payload.isEmpty else { return }
+      payload.withUTF8CString { ptr, len in
+        event_stopPropagation(ptr, len)
+      }
     }
 
     /// `Event.isTrusted`: true for an event the browser raised from the
     /// reader's action, false for one the page dispatched itself.
     public var isTrusted: Bool {
-      event_isTrusted(payload.ptr, Int32(payload.len)) != 0
+      guard !payload.isEmpty else { return false }
+      return payload.withUTF8CString { ptr, len in
+        event_isTrusted(ptr, len) != 0
+      }
     }
 
     /// `Event.defaultPrevented`: true if any listener called `preventDefault()`.
     public var defaultPrevented: Bool {
-      event_defaultPrevented(payload.ptr, Int32(payload.len)) != 0
+      guard !payload.isEmpty else { return false }
+      return payload.withUTF8CString { ptr, len in
+        event_defaultPrevented(ptr, len) != 0
+      }
     }
 
     /// `PageTransitionEvent.persisted`: true for a `pageshow` that restored
     /// the page from the back-forward cache, false for its first load (and
     /// for any event that is not a page transition).
     public var persisted: Bool {
-      event_persisted(payload.ptr, Int32(payload.len)) != 0
+      guard !payload.isEmpty else { return false }
+      return payload.withUTF8CString { ptr, len in
+        event_persisted(ptr, len) != 0
+      }
     }
 
     public var key: String {
+      guard !payload.isEmpty else { return "" }
       var buffer = [UInt8](repeating: 0, count: 64)
-      let len = event_getKey(payload.ptr, Int32(payload.len), &buffer, 64)
+      let len = payload.withUTF8CString { ptr, count in
+        event_getKey(ptr, count, &buffer, 64)
+      }
       if len > 0 {
-        return String(decoding: buffer[0..<Int(len)], as: UTF8.self)
+        return String(decoding: buffer[0..<min(Int(len), 64)], as: UTF8.self)
       }
       return ""
     }
@@ -559,10 +603,13 @@
     /// `PointerEvent.pointerType`: "mouse", "pen" or "touch"; "" for any
     /// other event.
     public var pointerType: String {
+      guard !payload.isEmpty else { return "" }
       var buffer = [UInt8](repeating: 0, count: 16)
-      let len = event_pointerType(payload.ptr, Int32(payload.len), &buffer, 16)
+      let len = payload.withUTF8CString { ptr, count in
+        event_pointerType(ptr, count, &buffer, 16)
+      }
       if len > 0 {
-        return String(decoding: buffer[0..<Int(len)], as: UTF8.self)
+        return String(decoding: buffer[0..<min(Int(len), 16)], as: UTF8.self)
       }
       return ""
     }
@@ -570,51 +617,91 @@
     /// `PointerEvent.pointerId`: the pointer that fired it, for
     /// `Element.setPointerCapture`; -1 for any other event.
     public var pointerId: Int {
-      Int(event_pointerId(payload.ptr, Int32(payload.len)))
+      guard !payload.isEmpty else { return -1 }
+      return Int(payload.withUTF8CString { ptr, len in
+        event_pointerId(ptr, len)
+      })
     }
 
     /// `TransitionEvent.propertyName`: the CSS property whose transition
     /// ran, ended or was cancelled ("transform"); "" for any other event.
     public var propertyName: String {
+      guard !payload.isEmpty else { return "" }
       var buffer = [UInt8](repeating: 0, count: 64)
-      let len = event_propertyName(payload.ptr, Int32(payload.len), &buffer, 64)
+      let len = payload.withUTF8CString { ptr, count in
+        event_propertyName(ptr, count, &buffer, 64)
+      }
       if len > 0 {
-        return String(decoding: buffer[0..<Int(len)], as: UTF8.self)
+        return String(decoding: buffer[0..<min(Int(len), 64)], as: UTF8.self)
       }
       return ""
     }
 
+    /// Returns the event target when it is a DOM `Element`, honoring synthetic
+    /// `targetID` values when no live bridged DOM element target exists.
     public var target: DOM.Element? {
-      let id = event_target(payload.ptr, Int32(payload.len))
-      return id >= 0 ? ElementFactory.create(id: id) : nil
+      if !payload.isEmpty {
+        let id = payload.withUTF8CString { ptr, len in
+          event_target(ptr, len)
+        }
+        if id >= 0 {
+          return ElementFactory.create(id: id)
+        }
+      }
+      return targetID >= 0 ? ElementFactory.create(id: targetID) : nil
+    }
+
+    public var relatedTarget: DOM.Element? {
+      payload.relatedTarget
     }
 
     public var clientX: Double {
-      event_clientX(payload.ptr, Int32(payload.len))
+      guard !payload.isEmpty else { return 0 }
+      return payload.withUTF8CString { ptr, len in
+        event_clientX(ptr, len)
+      }
     }
 
     public var clientY: Double {
-      event_clientY(payload.ptr, Int32(payload.len))
+      guard !payload.isEmpty else { return 0 }
+      return payload.withUTF8CString { ptr, len in
+        event_clientY(ptr, len)
+      }
     }
 
     public var touchCount: Int {
-      Int(event_touchCount(payload.ptr, Int32(payload.len)))
+      guard !payload.isEmpty else { return 0 }
+      return Int(payload.withUTF8CString { ptr, len in
+        event_touchCount(ptr, len)
+      })
     }
 
     public func touchClientX(_ index: Int) -> Double {
-      event_touchClientX(payload.ptr, Int32(payload.len), Int32(index))
+      guard !payload.isEmpty else { return 0 }
+      return payload.withUTF8CString { ptr, len in
+        event_touchClientX(ptr, len, Int32(index))
+      }
     }
 
     public func touchClientY(_ index: Int) -> Double {
-      event_touchClientY(payload.ptr, Int32(payload.len), Int32(index))
+      guard !payload.isEmpty else { return 0 }
+      return payload.withUTF8CString { ptr, len in
+        event_touchClientY(ptr, len, Int32(index))
+      }
     }
 
     public var deltaY: Double {
-      event_deltaY(payload.ptr, Int32(payload.len))
+      guard !payload.isEmpty else { return 0 }
+      return payload.withUTF8CString { ptr, len in
+        event_deltaY(ptr, len)
+      }
     }
 
     public var deltaX: Double {
-      event_deltaX(payload.ptr, Int32(payload.len))
+      guard !payload.isEmpty else { return 0 }
+      return payload.withUTF8CString { ptr, len in
+        event_deltaX(ptr, len)
+      }
     }
 
     /// WebKit's `GestureEvent.scale` (`gesturestart`, `gesturechange`,
@@ -623,35 +710,56 @@
     /// ctrl+wheel the other browsers send, so a pane that zooms on a pinch
     /// listens for both. 1 for any other event.
     public var webKitGestureScale: Double {
-      event_webKitGestureScale(payload.ptr, Int32(payload.len))
+      guard !payload.isEmpty else { return 1 }
+      return payload.withUTF8CString { ptr, len in
+        event_webKitGestureScale(ptr, len)
+      }
     }
 
     public var button: Int {
-      Int(event_button(payload.ptr, Int32(payload.len)))
+      guard !payload.isEmpty else { return 0 }
+      return Int(payload.withUTF8CString { ptr, len in
+        event_button(ptr, len)
+      })
     }
 
     /// `UIEvent.detail` as a number: a click's count on a mouse event (1, 2
     /// for a double-click, 3 for a triple); 0 for any other event. (`detail`
     /// is a custom event's string.)
     public var clickCount: Int {
-      Int(event_clickCount(payload.ptr, Int32(payload.len)))
+      guard !payload.isEmpty else { return 0 }
+      return Int(payload.withUTF8CString { ptr, len in
+        event_clickCount(ptr, len)
+      })
     }
 
     /// The modifier keys held when a keyboard or pointer event fired.
     public var shiftKey: Bool {
-      event_modifierKey(payload.ptr, Int32(payload.len), 0) != 0
+      guard !payload.isEmpty else { return false }
+      return payload.withUTF8CString { ptr, len in
+        event_modifierKey(ptr, len, 0) != 0
+      }
     }
 
     public var ctrlKey: Bool {
-      event_modifierKey(payload.ptr, Int32(payload.len), 1) != 0
+      guard !payload.isEmpty else { return false }
+      return payload.withUTF8CString { ptr, len in
+        event_modifierKey(ptr, len, 1) != 0
+      }
     }
 
     public var altKey: Bool {
-      event_modifierKey(payload.ptr, Int32(payload.len), 2) != 0
+      guard !payload.isEmpty else { return false }
+      return payload.withUTF8CString { ptr, len in
+        event_modifierKey(ptr, len, 2) != 0
+      }
     }
 
     public var metaKey: Bool {
-      event_modifierKey(payload.ptr, Int32(payload.len), 3) != 0
+      guard !payload.isEmpty else { return false }
+      return payload.withUTF8CString { ptr, len in
+        event_modifierKey(ptr, len, 3) != 0
+      }
     }
 
     /// A drag event's data store.
