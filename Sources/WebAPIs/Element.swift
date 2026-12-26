@@ -86,6 +86,7 @@
     }
 
     public func querySelector(_ selector: String) -> DOM.Element? {
+      ensureElementFactoryRegistered()
       var buffer = Array(selector.utf8)
       buffer.append(0)
       return buffer.withUnsafeBufferPointer { bufferPtr in
@@ -98,6 +99,7 @@
     }
 
     public func querySelectorAll(_ selector: String) -> [DOM.Element] {
+      ensureElementFactoryRegistered()
       var buffer = Array(selector.utf8)
       buffer.append(0)
       return buffer.withUnsafeBufferPointer { bufferPtr in
@@ -127,8 +129,9 @@
       capture: Bool,
       passive: Bool?
     ) -> Int32 {
+      ensureElementFactoryRegistered()
       let callbackID = CallbackRegistry.register { payload in
-        handler(Event(payload: payload))
+        handler(Event(bridgedPayload: payload))
       }
       let registered = event.withUTF8Buffer { buffer in
         buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
@@ -272,6 +275,7 @@
     }
 
     public func closest(_ selector: String) -> DOM.Element? {
+      ensureElementFactoryRegistered()
       var buffer = Array(selector.utf8)
       buffer.append(0)
       return buffer.withUnsafeBufferPointer { bufferPtr in
@@ -284,6 +288,7 @@
     }
 
     public func cloneNode(deep: Bool) -> DOM.Element {
+      ensureElementFactoryRegistered()
       let newID = element_cloneNode(id, deep ? 1 : 0)
       return ElementFactory.create(id: newID)
     }

@@ -1,6 +1,84 @@
+import EmbeddedSwiftUtilities
+
+/// Wire parser and one-shot callback registration helper for the clipboard
+/// WASM bridge (`navigator_clipboard_writeText` and
+/// `navigator_clipboard_writeTextFromElement`). Kept outside `#if CLIENT` so
+/// it compiles for both `wasm32` (Embedded Swift) and host unit tests.
+internal enum ClipboardBridge {
+  /// Decodes the JS bridge outcome payload (`"1"` for copy success; `"0"` or
+  /// any other payload for failure).
+  static func parseOutcome(_ payload: CallbackString) -> Bool {
+    stringEquals(payload.toString(), "1")
+  }
+
+  /// Registers a one-shot completion callback that maps `"1"` to `true` and
+  /// any other payload to `false`.
+  static func registerCompletion(
+    _ completion: @escaping @Sendable (Bool) -> Void
+  ) -> Int32 {
+    CallbackRegistry.registerOnce { result in
+      completion(parseOutcome(result))
+    }
+  }
+}
+
+/// Growable-buffer marshaling helper for `env.string_caseFold` (`F36`).
+/// Kept outside `#if CLIENT` so it compiles for both `wasm32` (Embedded Swift)
+/// and host unit tests without touching `_swift_stdlib_getNormData`.
+internal enum StringCaseFoldBridge {
+  static let minCapacity = 2
+  static let maxCapacity = 16 * 1024 * 1024
+  static let maxAttempts = 8
+
+  static func fold(
+    _ text: String,
+    initialCapacity: Int? = nil,
+    bridge: (UnsafePointer<CChar>, Int32, UnsafeMutablePointer<UInt8>, Int32) -> Int32
+  ) -> String {
+    var input = Array(text.utf8)
+    guard !input.isEmpty else { return "" }
+    let inputLen = Int32(input.count)
+    input.append(0)
+
+    var capacity = initialCapacity ?? (input.count * 3 + 16)
+    if capacity < minCapacity {
+      capacity = minCapacity
+    } else if capacity > maxCapacity {
+      capacity = maxCapacity
+    }
+
+    var attempts = 0
+    while attempts < maxAttempts {
+      attempts += 1
+      var output = [UInt8](repeating: 0, count: capacity)
+      let room = Int32(capacity)
+      let written: Int32 = input.withUnsafeBufferPointer { inBuf in
+        output.withUnsafeMutableBufferPointer { outBuf in
+          inBuf.baseAddress!.withMemoryRebound(to: CChar.self, capacity: inBuf.count) { inPtr in
+            bridge(inPtr, inputLen, outBuf.baseAddress!, room)
+          }
+        }
+      }
+      if written == 0 {
+        return ""
+      }
+      if written > 0 {
+        let count = Int(written)
+        guard count <= capacity else { return text }
+        return String(decoding: output[0..<count], as: UTF8.self)
+      }
+      // `-1` signals an unexpected bridge failure; `Int32.min` would trap on `-written`.
+      guard written < -1, written > Int32.min else { return text }
+      let needed = Int(-written)
+      guard needed > capacity, needed <= maxCapacity else { return text }
+      capacity = needed
+    }
+    return text
+  }
+}
+
 #if CLIENT
   import DOMBuilder
-  import EmbeddedSwiftUtilities
   import WebTypes
 
   public struct Window: Sendable {
@@ -88,17 +166,26 @@
     public struct Navigator: Sendable {
       public struct Clipboard: Sendable {
         public init() {}
-        public func writeText(_ text: String) {
+
+        public func writeText(_ text: String, completion: @escaping @Sendable (Bool) -> Void) {
+          let callbackID = ClipboardBridge.registerCompletion(completion)
           var buffer = Array(text.utf8)
           buffer.append(0)
           buffer.withUnsafeBufferPointer { ptr in
             ptr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
-              navigator_clipboard_writeText(pointer, Int32(buffer.count - 1))
+              navigator_clipboard_writeText(pointer, Int32(buffer.count - 1), callbackID)
             }
           }
         }
-        public func writeText(from element: DOM.Element) {
-          navigator_clipboard_writeTextFromElement(element.id)
+
+        public func writeText(from element: DOM.Element, completion: @escaping @Sendable (Bool) -> Void) {
+          let callbackID = ClipboardBridge.registerCompletion(completion)
+          navigator_clipboard_writeTextFromElement(element.id, callbackID)
+        }
+
+        @discardableResult
+        public func selectText(in element: DOM.Element) -> Bool {
+          dom_selectElementContents(element.id) != 0
         }
       }
       public let clipboard = Clipboard()
@@ -132,8 +219,9 @@
       capture: Bool,
       passive: Bool?
     ) -> Int32 {
+      ensureElementFactoryRegistered()
       let callbackID = CallbackRegistry.register { payload in
-        handler(Event(payload: payload))
+        handler(Event(bridgedPayload: payload))
       }
       event.withUTF8Buffer { buffer in
         buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
@@ -435,10 +523,14 @@
   func window_revokeObjectURL(_ urlPointer: UnsafePointer<CChar>, _ urlLen: Int32)
 
   @_extern(wasm, module: "env", name: "navigator_clipboard_writeText")
-  func navigator_clipboard_writeText(_ textPointer: UnsafePointer<CChar>, _ textLen: Int32)
+  func navigator_clipboard_writeText(
+    _ textPointer: UnsafePointer<CChar>, _ textLen: Int32, _ callbackID: Int32)
 
   @_extern(wasm, module: "env", name: "navigator_clipboard_writeTextFromElement")
-  func navigator_clipboard_writeTextFromElement(_ elementID: Int32)
+  func navigator_clipboard_writeTextFromElement(_ elementID: Int32, _ callbackID: Int32)
+
+  @_extern(wasm, module: "env", name: "dom_selectElementContents")
+  func dom_selectElementContents(_ elementID: Int32) -> Int32
 
   @_extern(wasm, module: "env", name: "canvas_toBlob")
   public func canvas_toBlob(_ canvasID: Int32, _ callbackID: Int32)
@@ -465,4 +557,19 @@
 
   @_extern(wasm, module: "env", name: "window_dispatchCustomEvent")
   func window_dispatchCustomEvent(_ eventPointer: Int32)
+
+  /// Unicode-normalized case-folded search key for human-language UI controls (`F36`).
+  /// Uses the browser's `NFC` + lowercase folding via `env.string_caseFold` with automatic
+  /// buffer growth; never triggers `_swift_stdlib_getNormData`.
+  public func stringCaseFold(_ text: String) -> String {
+    StringCaseFoldBridge.fold(text) { inPtr, inLen, outPtr, outLen in
+      string_caseFold(inPtr, inLen, outPtr, outLen)
+    }
+  }
+
+  @_extern(wasm, module: "env", name: "string_caseFold")
+  private func string_caseFold(
+    _ textPointer: UnsafePointer<CChar>, _ textLen: Int32,
+    _ buffer: UnsafeMutablePointer<UInt8>, _ bufferLen: Int32
+  ) -> Int32
 #endif

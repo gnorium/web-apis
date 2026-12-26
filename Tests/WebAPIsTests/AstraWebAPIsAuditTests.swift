@@ -149,7 +149,7 @@ struct AstraWebAPIsAuditTests {
     #expect(withoutTarget.targetID == -1)
     #expect(withoutTarget.target == nil)
 
-    let fromPayload = Event(payload: CallbackString("42:updated:state"))
+    let fromPayload = Event(syntheticPayload: CallbackString("42:updated:state"))
     #expect(fromPayload.targetID == 42)
     #expect(fromPayload.target?.id == 42)
     #expect(fromPayload.detail == "updated:state")

@@ -32,6 +32,7 @@
     }
 
     public func querySelector(_ selector: StaticString) -> DOM.Element? {
+      ensureElementFactoryRegistered()
       return selector.withUTF8Buffer { buffer in
         buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
           let id = document_querySelector(pointer, Int32(buffer.count))
@@ -41,6 +42,7 @@
     }
 
     public func querySelector(_ selector: String) -> DOM.Element? {
+      ensureElementFactoryRegistered()
       var buffer = Array(selector.utf8)
       buffer.append(0)
       return buffer.withUnsafeBufferPointer { bufferPtr in
@@ -53,6 +55,7 @@
     }
 
     public func querySelectorAll(_ selector: String) -> [DOM.Element] {
+      ensureElementFactoryRegistered()
       var buffer = Array(selector.utf8)
       buffer.append(0)
       return buffer.withUnsafeBufferPointer { bufferPtr in
@@ -76,6 +79,7 @@
     }
 
     public func getElementById(_ id: String) -> DOM.Element? {
+      ensureElementFactoryRegistered()
       var buffer = Array(id.utf8)
       buffer.append(0)
       return buffer.withUnsafeBufferPointer { bufferPtr in
@@ -93,6 +97,7 @@
     /// The topmost element at a point of the viewport, as `document.elementFromPoint`
     /// answers it; nil outside the viewport.
     public func elementFromPoint(_ x: Double, _ y: Double) -> DOM.Element? {
+      ensureElementFactoryRegistered()
       let elementID = document_elementFromPoint(x, y)
       return elementID >= 0 ? ElementFactory.create(id: elementID) : nil
     }
@@ -101,6 +106,7 @@
     /// `nil` if the browser rejects the tag name (e.g. `InvalidCharacterError`)
     /// rather than crossing the WASM boundary with an uncaught exception.
     public func tryCreateElement(_ tagName: String) -> DOM.Element? {
+      ensureElementFactoryRegistered()
       var buffer = Array(tagName.utf8)
       buffer.append(0)
       return buffer.withUnsafeBufferPointer { bufferPtr in
@@ -117,6 +123,7 @@
     }
 
     public func createElement(_ tagName: StaticString) -> DOM.Element {
+      ensureElementFactoryRegistered()
       return tagName.withUTF8Buffer { buffer in
         buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
           let id = document_createElement(pointer, Int32(buffer.count))
@@ -128,6 +135,7 @@
     /// Failable variant of `createElementNS(_:_:)` for dynamic names: returns
     /// `nil` if the browser rejects the namespace or qualified name.
     public func tryCreateElementNS(_ namespace: String, _ tagName: String) -> DOM.Element? {
+      ensureElementFactoryRegistered()
       var nsBuffer = Array(namespace.utf8)
       nsBuffer.append(0)
       var tagBuffer = Array(tagName.utf8)
@@ -184,6 +192,7 @@
     }
 
     public var activeElement: DOM.Element? {
+      ensureElementFactoryRegistered()
       let elementID = document_getActiveElement()
       return elementID >= 0 ? ElementFactory.create(id: elementID) : nil
     }
@@ -193,13 +202,14 @@
     }
 
     public func createTextNode(_ text: String) -> DOM.Node {
+      ensureElementFactoryRegistered()
       var buffer = Array(text.utf8)
       buffer.append(0)
       return buffer.withUnsafeBufferPointer { bufferPtr in
         bufferPtr.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) {
           pointer in
           let nodeID = document_createTextNode(pointer, Int32(buffer.count - 1))
-          return DOM.Node(id: nodeID)
+          return DOM.Text(id: nodeID)
         }
       }
     }
@@ -213,6 +223,7 @@
     }
 
     public var fullscreenElement: DOM.Element? {
+      ensureElementFactoryRegistered()
       let elementID = document_fullscreenElement()
       return elementID >= 0 ? ElementFactory.create(id: elementID) : nil
     }
@@ -250,8 +261,9 @@
       capture: Bool,
       passive: Bool?
     ) -> Int32 {
+      ensureElementFactoryRegistered()
       let callbackID = CallbackRegistry.register { payload in
-        handler(Event(payload: payload))
+        handler(Event(bridgedPayload: payload))
       }
       event.withUTF8Buffer { buffer in
         buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in

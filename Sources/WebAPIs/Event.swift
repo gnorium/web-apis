@@ -156,30 +156,69 @@
     public static let cancel: StaticString = "cancel"
 
     // Event instance properties
-    public let detail: String
+    private let isBridged: Bool
+    private let parsedDetail: String?
+    private let snapshottedDetail: String?
     public let targetID: Int32
     public let payload: CallbackString
+
+    /// Returns the event's string detail, distinguishing an absent detail
+    /// (`nil`, e.g. on an ordinary browser `Event`) from an explicitly empty
+    /// string (`Optional("")`). Bridged events never interpret their numeric
+    /// dispatch handle as detail.
+    public var optionalDetail: String? {
+      isBridged ? snapshottedDetail : parsedDetail
+    }
+
+    /// Returns the event's string detail, or `""` when none was supplied.
+    public var detail: String {
+      optionalDetail ?? ""
+    }
 
     public var target: DOM.Element? {
       targetID >= 0 ? DOM.Element(id: targetID) : nil
     }
 
     public init(detail: String = "", targetID: Int32 = -1) {
-      self.detail = detail
+      self.isBridged = false
+      self.parsedDetail = detail
+      self.snapshottedDetail = nil
       self.targetID = targetID
       self.payload = .empty
     }
 
-    public init(payload: CallbackString) {
-      self.payload = payload
-      let stringValue = payload.toString()
+    /// Constructs an `Event` from a JS bridge dispatch handle. Never
+    /// interprets the handle bytes as `targetID` or `detail`.
+    public init(bridgedPayload: CallbackString) {
+      self.isBridged = true
+      self.payload = bridgedPayload
+      self.snapshottedDetail = nil
+      self.parsedDetail = nil
+      self.targetID = -1
+    }
+
+    internal init(bridgedPayload: CallbackString, snapshottedDetail: String?) {
+      self.isBridged = true
+      self.payload = bridgedPayload
+      self.snapshottedDetail = snapshottedDetail
+      self.parsedDetail = nil
+      self.targetID = -1
+    }
+
+    /// Constructs an `Event` from a synthetic `"targetID:detail"` payload for
+    /// unit tests and in-process synthetic dispatch.
+    public init(syntheticPayload: CallbackString) {
+      self.isBridged = false
+      self.payload = syntheticPayload
+      self.snapshottedDetail = nil
+      let stringValue = syntheticPayload.toString()
       if let colonIndex = stringIndexOfChar(stringValue, 58), colonIndex > 0 {  // 58 is ':'
         let idStr = stringSubstring(stringValue, from: 0, to: colonIndex)
         self.targetID = Int32(parseInt(idStr) ?? -1)
-        self.detail = stringSubstring(stringValue, from: colonIndex + 1)
+        self.parsedDetail = stringSubstring(stringValue, from: colonIndex + 1)
       } else {
         self.targetID = -1
-        self.detail = stringValue
+        self.parsedDetail = stringValue
       }
     }
   }
@@ -506,37 +545,67 @@
     public static let cancel: StaticString = "cancel"
 
     // Event instance properties
-    private let parsedDetail: String
+    private let isBridged: Bool
+    private let parsedDetail: String?
     private let snapshottedDetail: String?
     public let targetID: Int32
     public let payload: CallbackString
 
-    /// Returns the event detail. For CustomEvents dispatched via the JS bridge,
-    /// this reads `.detail` from the live JS event (or its dispatch-time
-    /// snapshot if the `Event` outlives dispatch), preserving an explicit empty
-    /// string `""` without falling back to the numeric dispatch handle.
-    public var detail: String {
-      if let bridgeDetail = payload.optionalDetail {
-        return bridgeDetail
-      }
-      if let snapshottedDetail {
+    /// Returns the event's string detail, distinguishing an absent detail
+    /// (`nil`, e.g. on an ordinary browser `Event` or `InputEvent`) from an
+    /// explicitly empty `CustomEvent(detail: "")` (`Optional("")`). Bridged
+    /// events never fall back to their numeric dispatch handle.
+    public var optionalDetail: String? {
+      if isBridged {
+        if let bridgeDetail = payload.optionalDetail {
+          return bridgeDetail
+        }
         return snapshottedDetail
       }
       return parsedDetail
     }
 
+    /// Returns the event detail. For CustomEvents dispatched via the JS bridge,
+    /// this reads `.detail` from the live JS event (or its dispatch-time
+    /// snapshot if the `Event` outlives dispatch), returning `""` when the
+    /// event has no string detail and never exposing the numeric dispatch handle.
+    public var detail: String {
+      optionalDetail ?? ""
+    }
+
     public init(detail: String = "", targetID: Int32 = -1) {
+      self.isBridged = false
       self.parsedDetail = detail
       self.snapshottedDetail = nil
       self.targetID = targetID
       self.payload = .empty
     }
 
-    public init(payload: CallbackString) {
-      self.payload = payload
-      self.snapshottedDetail = payload.optionalDetail
-      let stringValue = payload.toString()
-      // Synthetic payloads may pass "targetID:detail".
+    /// Constructs an `Event` from a JS bridge dispatch handle, snapshotting
+    /// any live `CustomEvent.detail` immediately at dispatch time. Never
+    /// interprets the numeric registration handle as `targetID` or `detail`.
+    public init(bridgedPayload: CallbackString) {
+      self.isBridged = true
+      self.payload = bridgedPayload
+      self.snapshottedDetail = bridgedPayload.optionalDetail
+      self.parsedDetail = nil
+      self.targetID = -1
+    }
+
+    internal init(bridgedPayload: CallbackString, snapshottedDetail: String?) {
+      self.isBridged = true
+      self.payload = bridgedPayload
+      self.snapshottedDetail = snapshottedDetail
+      self.parsedDetail = nil
+      self.targetID = -1
+    }
+
+    /// Constructs an `Event` from a synthetic `"targetID:detail"` test payload.
+    public init(syntheticPayload: CallbackString) {
+      self.isBridged = false
+      self.payload = syntheticPayload
+      self.snapshottedDetail = nil
+      let stringValue = syntheticPayload.toString()
       if let colonIndex = stringIndexOfChar(stringValue, 58), colonIndex > 0 {  // 58 is ':'
         let idStr = stringSubstring(stringValue, from: 0, to: colonIndex)
         self.targetID = Int32(parseInt(idStr) ?? -1)
@@ -548,14 +617,14 @@
     }
 
     public func preventDefault() {
-      guard !payload.isEmpty else { return }
+      guard isBridged, !payload.isEmpty else { return }
       payload.withUTF8CString { ptr, len in
         event_preventDefault(ptr, len)
       }
     }
 
     public func stopPropagation() {
-      guard !payload.isEmpty else { return }
+      guard isBridged, !payload.isEmpty else { return }
       payload.withUTF8CString { ptr, len in
         event_stopPropagation(ptr, len)
       }
@@ -564,7 +633,7 @@
     /// `Event.isTrusted`: true for an event the browser raised from the
     /// reader's action, false for one the page dispatched itself.
     public var isTrusted: Bool {
-      guard !payload.isEmpty else { return false }
+      guard isBridged, !payload.isEmpty else { return false }
       return payload.withUTF8CString { ptr, len in
         event_isTrusted(ptr, len) != 0
       }
@@ -572,7 +641,7 @@
 
     /// `Event.defaultPrevented`: true if any listener called `preventDefault()`.
     public var defaultPrevented: Bool {
-      guard !payload.isEmpty else { return false }
+      guard isBridged, !payload.isEmpty else { return false }
       return payload.withUTF8CString { ptr, len in
         event_defaultPrevented(ptr, len) != 0
       }
@@ -582,14 +651,14 @@
     /// the page from the back-forward cache, false for its first load (and
     /// for any event that is not a page transition).
     public var persisted: Bool {
-      guard !payload.isEmpty else { return false }
+      guard isBridged, !payload.isEmpty else { return false }
       return payload.withUTF8CString { ptr, len in
         event_persisted(ptr, len) != 0
       }
     }
 
     public var key: String {
-      guard !payload.isEmpty else { return "" }
+      guard isBridged, !payload.isEmpty else { return "" }
       var buffer = [UInt8](repeating: 0, count: 64)
       let len = payload.withUTF8CString { ptr, count in
         event_getKey(ptr, count, &buffer, 64)
@@ -603,7 +672,7 @@
     /// `PointerEvent.pointerType`: "mouse", "pen" or "touch"; "" for any
     /// other event.
     public var pointerType: String {
-      guard !payload.isEmpty else { return "" }
+      guard isBridged, !payload.isEmpty else { return "" }
       var buffer = [UInt8](repeating: 0, count: 16)
       let len = payload.withUTF8CString { ptr, count in
         event_pointerType(ptr, count, &buffer, 16)
@@ -617,7 +686,7 @@
     /// `PointerEvent.pointerId`: the pointer that fired it, for
     /// `Element.setPointerCapture`; -1 for any other event.
     public var pointerId: Int {
-      guard !payload.isEmpty else { return -1 }
+      guard isBridged, !payload.isEmpty else { return -1 }
       return Int(payload.withUTF8CString { ptr, len in
         event_pointerId(ptr, len)
       })
@@ -626,7 +695,7 @@
     /// `TransitionEvent.propertyName`: the CSS property whose transition
     /// ran, ended or was cancelled ("transform"); "" for any other event.
     public var propertyName: String {
-      guard !payload.isEmpty else { return "" }
+      guard isBridged, !payload.isEmpty else { return "" }
       var buffer = [UInt8](repeating: 0, count: 64)
       let len = payload.withUTF8CString { ptr, count in
         event_propertyName(ptr, count, &buffer, 64)
@@ -640,7 +709,8 @@
     /// Returns the event target when it is a DOM `Element`, honoring synthetic
     /// `targetID` values when no live bridged DOM element target exists.
     public var target: DOM.Element? {
-      if !payload.isEmpty {
+      ensureElementFactoryRegistered()
+      if isBridged, !payload.isEmpty {
         let id = payload.withUTF8CString { ptr, len in
           event_target(ptr, len)
         }
@@ -652,53 +722,55 @@
     }
 
     public var relatedTarget: DOM.Element? {
-      payload.relatedTarget
+      guard isBridged else { return nil }
+      ensureElementFactoryRegistered()
+      return payload.relatedTarget
     }
 
     public var clientX: Double {
-      guard !payload.isEmpty else { return 0 }
+      guard isBridged, !payload.isEmpty else { return 0 }
       return payload.withUTF8CString { ptr, len in
         event_clientX(ptr, len)
       }
     }
 
     public var clientY: Double {
-      guard !payload.isEmpty else { return 0 }
+      guard isBridged, !payload.isEmpty else { return 0 }
       return payload.withUTF8CString { ptr, len in
         event_clientY(ptr, len)
       }
     }
 
     public var touchCount: Int {
-      guard !payload.isEmpty else { return 0 }
+      guard isBridged, !payload.isEmpty else { return 0 }
       return Int(payload.withUTF8CString { ptr, len in
         event_touchCount(ptr, len)
       })
     }
 
     public func touchClientX(_ index: Int) -> Double {
-      guard !payload.isEmpty else { return 0 }
+      guard isBridged, !payload.isEmpty else { return 0 }
       return payload.withUTF8CString { ptr, len in
         event_touchClientX(ptr, len, Int32(index))
       }
     }
 
     public func touchClientY(_ index: Int) -> Double {
-      guard !payload.isEmpty else { return 0 }
+      guard isBridged, !payload.isEmpty else { return 0 }
       return payload.withUTF8CString { ptr, len in
         event_touchClientY(ptr, len, Int32(index))
       }
     }
 
     public var deltaY: Double {
-      guard !payload.isEmpty else { return 0 }
+      guard isBridged, !payload.isEmpty else { return 0 }
       return payload.withUTF8CString { ptr, len in
         event_deltaY(ptr, len)
       }
     }
 
     public var deltaX: Double {
-      guard !payload.isEmpty else { return 0 }
+      guard isBridged, !payload.isEmpty else { return 0 }
       return payload.withUTF8CString { ptr, len in
         event_deltaX(ptr, len)
       }
@@ -710,14 +782,14 @@
     /// ctrl+wheel the other browsers send, so a pane that zooms on a pinch
     /// listens for both. 1 for any other event.
     public var webKitGestureScale: Double {
-      guard !payload.isEmpty else { return 1 }
+      guard isBridged, !payload.isEmpty else { return 1 }
       return payload.withUTF8CString { ptr, len in
         event_webKitGestureScale(ptr, len)
       }
     }
 
     public var button: Int {
-      guard !payload.isEmpty else { return 0 }
+      guard isBridged, !payload.isEmpty else { return 0 }
       return Int(payload.withUTF8CString { ptr, len in
         event_button(ptr, len)
       })
@@ -727,7 +799,7 @@
     /// for a double-click, 3 for a triple); 0 for any other event. (`detail`
     /// is a custom event's string.)
     public var clickCount: Int {
-      guard !payload.isEmpty else { return 0 }
+      guard isBridged, !payload.isEmpty else { return 0 }
       return Int(payload.withUTF8CString { ptr, len in
         event_clickCount(ptr, len)
       })
@@ -735,28 +807,28 @@
 
     /// The modifier keys held when a keyboard or pointer event fired.
     public var shiftKey: Bool {
-      guard !payload.isEmpty else { return false }
+      guard isBridged, !payload.isEmpty else { return false }
       return payload.withUTF8CString { ptr, len in
         event_modifierKey(ptr, len, 0) != 0
       }
     }
 
     public var ctrlKey: Bool {
-      guard !payload.isEmpty else { return false }
+      guard isBridged, !payload.isEmpty else { return false }
       return payload.withUTF8CString { ptr, len in
         event_modifierKey(ptr, len, 1) != 0
       }
     }
 
     public var altKey: Bool {
-      guard !payload.isEmpty else { return false }
+      guard isBridged, !payload.isEmpty else { return false }
       return payload.withUTF8CString { ptr, len in
         event_modifierKey(ptr, len, 2) != 0
       }
     }
 
     public var metaKey: Bool {
-      guard !payload.isEmpty else { return false }
+      guard isBridged, !payload.isEmpty else { return false }
       return payload.withUTF8CString { ptr, len in
         event_modifierKey(ptr, len, 3) != 0
       }
@@ -764,7 +836,7 @@
 
     /// A drag event's data store.
     public var dataTransfer: DataTransfer {
-      DataTransfer(payload)
+      DataTransfer(isBridged ? payload : .empty)
     }
   }
 

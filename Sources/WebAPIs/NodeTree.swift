@@ -22,17 +22,19 @@ extension DOM.Element {
 #if CLIENT
   extension DOM.TreeWalker {
     /// `firstChild()`: the walker's current node's first child shown, the
-    /// walker moved to it; nil where it has none.
+    /// walker moved to it; nil where it has none (or on an invalid walker).
     public func firstChild() -> DOM.Node? {
-      withExtendedLifetime(self) {
+      guard TreeWalkerBridge.isValidHandle(handle) else { return nil }
+      return withExtendedLifetime(self) {
         bridgedNode(treeWalker_firstChild(handle))
       }
     }
 
     /// `nextSibling()`: the current node's next sibling shown, the walker
-    /// moved to it; nil after the last.
+    /// moved to it; nil after the last (or on an invalid walker).
     public func nextSibling() -> DOM.Node? {
-      withExtendedLifetime(self) {
+      guard TreeWalkerBridge.isValidHandle(handle) else { return nil }
+      return withExtendedLifetime(self) {
         bridgedNode(treeWalker_nextSibling(handle))
       }
     }
@@ -42,6 +44,7 @@ extension DOM.Element {
     /// `Node.nodeName`: an element's tag name (uppercase for HTML), "#text"
     /// for a text node, "#comment" for a comment.
     public var nodeName: String {
+      guard id >= 0 else { return "" }
       var capacity = 64
       while true {
         var buffer = [UInt8](repeating: 0, count: capacity + 1)
@@ -56,25 +59,39 @@ extension DOM.Element {
     /// `Node.isEqualNode(other)`: whether both are of one kind, with the
     /// same name, attributes and data, and children equal in order.
     public func isEqualNode(_ other: DOM.Node) -> Bool {
-      node_isEqualNode(id, other.id) != 0
+      guard id >= 0, other.id >= 0 else { return false }
+      return node_isEqualNode(id, other.id) != 0
     }
 
     /// `ChildNode.replaceWith(node)`: this node replaced in its parent by
     /// `node` (moved, where it stood elsewhere).
     public func replaceWith(_ node: DOM.Node) {
+      guard id >= 0, node.id >= 0 else { return }
       node_replaceWith(id, node.id)
     }
 
     /// `Node.isConnected`: whether it stands in the document.
     public var isConnected: Bool {
-      node_isConnected(id) != 0
+      guard id >= 0 else { return false }
+      return node_isConnected(id) != 0
+    }
+
+    /// The node's first child of any DOM kind (element, text, comment, etc.),
+    /// distinct from `DOM.Element.firstChild: DOM.Element?`. Returns `nil` for
+    /// unbridged, released, or childless nodes.
+    public var firstChildNode: DOM.Node? {
+      guard id >= 0 else { return nil }
+      return bridgedNode(node_firstChildNode(id))
     }
 
     /// The node's children in order, its text nodes and comments among them
     /// (`childNodes`, read with a `TreeWalker`'s `firstChild()` and
-    /// `nextSibling()`).
+    /// `nextSibling()`). Returns `[]` for unbridged or released handles
+    /// instead of falling back to `document`.
     public var childNodes: [DOM.Node] {
+      guard id >= 0 else { return [] }
       let walker = document.createTreeWalker(self)
+      guard walker.isValid else { return [] }
       var children: [DOM.Node] = []
       var child = walker.firstChild()
       while let node = child {
@@ -89,6 +106,7 @@ extension DOM.Element {
     /// never inserted after `createElement`/`cloneNode`). Connected nodes keep
     /// their handles untouched.
     public func forgetIfDetached() {
+      guard id >= 0 else { return }
       node_forgetIfDetached(id)
     }
   }
@@ -123,6 +141,9 @@ extension DOM.Element {
 
   @_extern(wasm, module: "env", name: "treeWalker_nextSibling")
   func treeWalker_nextSibling(_ handle: Int32) -> Int32
+
+  @_extern(wasm, module: "env", name: "node_firstChildNode")
+  func node_firstChildNode(_ nodeID: Int32) -> Int32
 
   @_extern(wasm, module: "env", name: "node_nodeName")
   func node_nodeName(_ nodeID: Int32, _ buffer: UnsafeMutablePointer<UInt8>, _ capacity: Int32) -> Int32
