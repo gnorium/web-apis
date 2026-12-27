@@ -185,7 +185,7 @@ internal enum StringCaseFoldBridge {
 
         @discardableResult
         public func selectText(in element: DOM.Element) -> Bool {
-          dom_selectElementContents(element.id) != 0
+          window.selectElementContents(element)
         }
       }
       public let clipboard = Clipboard()
@@ -378,6 +378,15 @@ internal enum StringCaseFoldBridge {
       public func timeRemaining() -> Double {
         idleDeadline_timeRemaining()
       }
+    }
+
+    /// Selects the contents of `element` and returns `true` only when the
+    /// browser selection succeeded and is non-collapsed.
+    @discardableResult
+    public func selectElementContents(_ element: DOM.Element) -> Bool {
+      guard dom_selectElementContents(element.id) != 0 else { return false }
+      guard let selection = getSelection() else { return false }
+      return selection.rangeCount > 0 && !selection.isCollapsed
     }
 
     /// Standard scrollTo API - scrolls to specified coordinates

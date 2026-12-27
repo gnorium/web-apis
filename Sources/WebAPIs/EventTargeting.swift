@@ -1,5 +1,5 @@
 #if CLIENT
-  public protocol EventTargeting: Sendable {
+  public protocol EventTargeting {
     func addEventListener(
       _ event: StaticString,
       _ handler: @escaping @Sendable (Event) -> Void,
