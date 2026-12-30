@@ -88,23 +88,47 @@ struct CallbackStringAndDOMBridgeTests {
     requireSendable(StorageReadResult.self)
   }
 
-  // MARK: - Fetch wire parsing preserves exact JSON integers & statuses
+  // MARK: - Fetch wire parsing preserves exact JSON integers, redirect flag, Content-Type & statuses
 
   @Test func fetchWireFormatPreserves64BitIntegersAndStatuses() {
-    let exactJSON = FetchWireFormat.parse(CallbackString("200\n{\"id\":9007199254740993}"))
+    let exactJSON = FetchWireFormat.parse(
+      CallbackString("200\t0\tapplication/json; charset=utf-8\n{\"id\":9007199254740993}")
+    )
     #expect(exactJSON.status == 200)
+    #expect(!exactJSON.redirected)
+    #expect(exactJSON.contentType == "application/json; charset=utf-8")
     #expect(exactJSON.text == "{\"id\":9007199254740993}")
 
-    let noContent = FetchWireFormat.parse(CallbackString("204\n"))
+    let redirectedHTML = FetchWireFormat.parse(
+      CallbackString("200\t1\ttext/html; charset=utf-8\n<!DOCTYPE html>")
+    )
+    #expect(redirectedHTML.status == 200)
+    #expect(redirectedHTML.redirected)
+    #expect(redirectedHTML.contentType == "text/html; charset=utf-8")
+    #expect(redirectedHTML.text == "<!DOCTYPE html>")
+
+    let noContent = FetchWireFormat.parse(CallbackString("204\t0\t\n"))
     #expect(noContent.status == 204)
+    #expect(!noContent.redirected)
+    #expect(noContent.contentType == nil)
     #expect(noContent.text == "")
 
-    let plainText = FetchWireFormat.parse(CallbackString("200\nhello\nworld"))
+    let redirectedNoContent = FetchWireFormat.parse(CallbackString("204\t1\t\n"))
+    #expect(redirectedNoContent.status == 204)
+    #expect(redirectedNoContent.redirected)
+    #expect(redirectedNoContent.contentType == nil)
+    #expect(redirectedNoContent.text == "")
+
+    let plainText = FetchWireFormat.parse(CallbackString("200\t0\ttext/plain\nhello\nworld"))
     #expect(plainText.status == 200)
+    #expect(!plainText.redirected)
+    #expect(plainText.contentType == "text/plain")
     #expect(plainText.text == "hello\nworld")
 
-    let networkError = FetchWireFormat.parse(CallbackString("0\n"))
+    let networkError = FetchWireFormat.parse(CallbackString("0\t0\t\n"))
     #expect(networkError.status == 0)
+    #expect(!networkError.redirected)
+    #expect(networkError.contentType == nil)
     #expect(networkError.text == "")
 
     let okResponse = FetchResponse(jsonString: exactJSON.text, status: exactJSON.status)

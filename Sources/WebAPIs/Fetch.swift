@@ -19,28 +19,58 @@ public struct FetchResponse: Sendable {
   }
 }
 
-/// Wire parser for the `"<status>\n<body>"` payload returned by
-/// `window_fetchRequest`. Preserves exact raw UTF-8 response bytes (including
-/// 64-bit JSON integers, empty 204 bodies, and non-JSON text).
+/// Wire parser for the `"<status>\t<redirected>\t<contentType>\n<body>"` payload
+/// returned by `window_fetchRequest`. Preserves exact raw UTF-8 response bytes
+/// (including 64-bit JSON integers, empty 204 bodies, and non-JSON text).
 internal enum FetchWireFormat {
-  static func parse(_ payload: CallbackString) -> (status: Int, text: String) {
+  static func parse(
+    _ payload: CallbackString
+  ) -> (status: Int, redirected: Bool, contentType: String?, text: String) {
     let bytes = payload.utf8Bytes
+    var headerEnd = bytes.startIndex
+    while headerEnd < bytes.endIndex && bytes[headerEnd] != 10 {  // '\n'
+      headerEnd += 1
+    }
+
+    var firstTab = bytes.startIndex
+    while firstTab < headerEnd && bytes[firstTab] != 9 {  // '\t'
+      firstTab += 1
+    }
     var status = 0
-    var index = bytes.startIndex
-    while index < bytes.endIndex {
-      let byte = bytes[index]
-      if byte == 10 { break }  // '\n'
+    var statusIndex = bytes.startIndex
+    while statusIndex < firstTab {
+      let byte = bytes[statusIndex]
       if byte >= 48 && byte <= 57 {
         status = status * 10 + Int(byte - 48)
       }
-      index += 1
+      statusIndex += 1
     }
-    let bodyStart = index < bytes.endIndex ? index + 1 : bytes.endIndex
+
+    var redirected = false
+    var contentType: String? = nil
+    if firstTab < headerEnd {
+      let redirectedStart = firstTab + 1
+      var secondTab = redirectedStart
+      while secondTab < headerEnd && bytes[secondTab] != 9 {  // '\t'
+        secondTab += 1
+      }
+      if secondTab == redirectedStart + 1 && bytes[redirectedStart] == 49 {  // '1'
+        redirected = true
+      }
+      if secondTab < headerEnd {
+        let ctStart = secondTab + 1
+        if ctStart < headerEnd {
+          contentType = String(decoding: bytes[ctStart..<headerEnd], as: UTF8.self)
+        }
+      }
+    }
+
+    let bodyStart = headerEnd < bytes.endIndex ? headerEnd + 1 : bytes.endIndex
     let bodyText =
       bodyStart < bytes.endIndex
       ? String(decoding: bytes[bodyStart..<bytes.endIndex], as: UTF8.self)
       : ""
-    return (status: status, text: bodyText)
+    return (status: status, redirected: redirected, contentType: contentType, text: bodyText)
   }
 }
 
@@ -69,14 +99,24 @@ internal enum FetchWireFormat {
 
   /// The Fetch standard's `Response`, read whole: its status (0 when the
   /// request never got one: a network error, or a refusal by CORS), whether
-  /// it is `ok` (2xx), and its body as text.
+  /// it is `ok` (2xx), whether it followed a redirect (`redirected`), its
+  /// `Content-Type` header if any, and its body as text.
   public struct Response: Sendable {
     public let status: Int
     public let text: String
+    public let redirected: Bool
+    public let contentType: String?
 
-    public init(status: Int, text: String) {
+    public init(
+      status: Int,
+      text: String,
+      redirected: Bool = false,
+      contentType: String? = nil
+    ) {
       self.status = status
       self.text = text
+      self.redirected = redirected
+      self.contentType = contentType
     }
 
     public var ok: Bool { status >= 200 && status < 300 }
@@ -84,11 +124,18 @@ internal enum FetchWireFormat {
 
   extension Window {
     /// `fetch(url, init)`, then `response.text()`: the callback has the
-    /// status and the exact raw response body text.
+    /// status, redirect flag, Content-Type header, and exact raw response body text.
     public func fetch(_ url: String, _ options: RequestInit, _ callback: @escaping @Sendable (Response) -> Void) {
       let callbackID = CallbackRegistry.registerOnce { result in
         let parsed = FetchWireFormat.parse(result)
-        callback(Response(status: parsed.status, text: parsed.text))
+        callback(
+          Response(
+            status: parsed.status,
+            text: parsed.text,
+            redirected: parsed.redirected,
+            contentType: parsed.contentType
+          )
+        )
       }
       // Headers encoded as a JSON array of [name, value, ...] strings so CR/LF cannot split pairs.
       var headerText: [UInt8] = []
