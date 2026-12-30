@@ -22,7 +22,7 @@ internal enum ClipboardBridge {
   }
 }
 
-/// Growable-buffer marshaling helper for `env.string_caseFold` (`F36`).
+/// Growable-buffer marshaling helper for `env.string_caseFold`.
 /// Kept outside `#if CLIENT` so it compiles for both `wasm32` (Embedded Swift)
 /// and host unit tests without touching `_swift_stdlib_getNormData`.
 internal enum StringCaseFoldBridge {
@@ -567,7 +567,7 @@ internal enum StringCaseFoldBridge {
   @_extern(wasm, module: "env", name: "window_dispatchCustomEvent")
   func window_dispatchCustomEvent(_ eventPointer: Int32)
 
-  /// Unicode-normalized case-folded search key for human-language UI controls (`F36`).
+  /// Unicode-normalized case-folded search key for human-language UI controls.
   /// Uses the browser's `NFC` + lowercase folding via `env.string_caseFold` with automatic
   /// buffer growth; never triggers `_swift_stdlib_getNormData`.
   public func stringCaseFold(_ text: String) -> String {

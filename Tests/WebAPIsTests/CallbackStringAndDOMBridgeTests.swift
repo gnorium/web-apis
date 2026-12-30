@@ -6,8 +6,8 @@ import WebTypes
 @testable import WebAPIs
 
 @Suite(.serialized)
-struct AstraWebAPIsAuditTests {
-  // MARK: - P0-01: CallbackString owned lifetime & Sendable safety
+struct CallbackStringAndDOMBridgeTests {
+  // MARK: - CallbackString owned lifetime & Sendable safety
 
   @Test func callbackStringCopiesTransientBufferBeforeDeallocation() {
     let source = Array("event-payload-42".utf8)
@@ -88,7 +88,7 @@ struct AstraWebAPIsAuditTests {
     requireSendable(StorageReadResult.self)
   }
 
-  // MARK: - P1-04: Fetch wire parsing preserves exact JSON integers & statuses
+  // MARK: - Fetch wire parsing preserves exact JSON integers & statuses
 
   @Test func fetchWireFormatPreserves64BitIntegersAndStatuses() {
     let exactJSON = FetchWireFormat.parse(CallbackString("200\n{\"id\":9007199254740993}"))
@@ -115,7 +115,7 @@ struct AstraWebAPIsAuditTests {
     #expect(!errResponse.ok)
   }
 
-  // MARK: - P1-06: DOM handle identity via isSameNode
+  // MARK: - DOM handle identity via isSameNode
 
   @Test func isSameNodeComparesPositiveRegisteredNodeIDs() {
     let first = DOM.Element(id: 7)
@@ -137,7 +137,7 @@ struct AstraWebAPIsAuditTests {
     #expect(nodeA.isSameNode(nodeB))
   }
 
-  // MARK: - P2-08: Synthetic Event targetID consistency
+  // MARK: - Synthetic Event targetID consistency
 
   @Test func syntheticEventHonorsTargetID() {
     let withTarget = Event(detail: "selected", targetID: 19)
@@ -155,7 +155,7 @@ struct AstraWebAPIsAuditTests {
     #expect(fromPayload.detail == "updated:state")
   }
 
-  // MARK: - P2-13: Storage read capacity bounds and monotonic growth
+  // MARK: - Storage read capacity bounds and monotonic growth
 
   @Test func storageReadCapacityBoundsAndMonotonicGrowth() {
     #expect(StorageLimits.clampedInitialCapacity(-5) == 2)
@@ -174,7 +174,7 @@ struct AstraWebAPIsAuditTests {
     #expect(StorageReadResult.missing != .unavailable)
   }
 
-  // MARK: - P2-14: DOMStringMap leading uppercase follows HTML dataset spec
+  // MARK: - DOMStringMap leading uppercase follows HTML dataset spec
 
   @Test func domStringMapLeadingUppercaseProducesDoubleDash() {
     #expect(DOMStringMap.camelToKebab("Foo") == "-foo")
@@ -186,7 +186,7 @@ struct AstraWebAPIsAuditTests {
     #expect(DOMStringMap.attributeName(for: "") == "data-")
   }
 
-  // MARK: - P1-01: Unambiguous HTMLContent.serializedTextContent separation
+  // MARK: - Unambiguous HTMLContent.serializedTextContent separation
 
   @Test func htmlContentUsesSerializedTextContentWithoutShadowingDOMTextContent() {
     let textNode = DOM.Text("ok")

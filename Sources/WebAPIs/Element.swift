@@ -47,7 +47,7 @@
     }
   }
 
-  // Compile-time regression guard (Audit #11 P1-01): verifies every expression form
+  // Compile-time regression guard: verifies every expression form
   // resolves unambiguously to the live `DOM.Node.textContent: String` bridge property
   // rather than an optional HTML serialization default.
   @inline(never)

@@ -21,7 +21,7 @@ private final class OutcomeRecorder: @unchecked Sendable {
 }
 
 @Suite(.serialized)
-struct Wave47ClipboardBridgeTests {
+struct ClipboardBridgeTests {
   private static var workspaceRoot: URL {
     URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent()  // WebAPIsTests
@@ -113,7 +113,7 @@ struct Wave47ClipboardBridgeTests {
     }
   }
 
-  // MARK: - loader.js & Window.swift Shared Contract 3 verification
+  // MARK: - loader.js & Window.swift clipboard bridge contract verification
 
   @Test func loaderJSImplementsClipboardCompletionAndSelectionContract() throws {
     let source = try String(contentsOf: Self.loaderJSURL, encoding: .utf8)

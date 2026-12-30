@@ -6,7 +6,7 @@ import WebTypes
 @testable import WebAPIs
 
 @Suite(.serialized)
-struct Wave50BridgeDateWalkerNodeAndEventTests {
+struct BridgeDateWalkerNodeAndEventTests {
   private static var workspaceRoot: URL {
     URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent()  // WebAPIsTests
@@ -76,7 +76,7 @@ struct Wave50BridgeDateWalkerNodeAndEventTests {
     return cal.date(from: comps)!
   }
 
-  // MARK: - F32: BCE Astronomical Year Conversion & Offset Parity
+  // MARK: - BCE Astronomical Year Conversion & Offset Parity
 
   @Test func astronomicalYearAndHour24ConversionCoverBCEYearZeroAndCE() {
     #expect(JSDateBridge.astronomicalYear(yearOfEra: 1, isBCE: true) == 0)
@@ -96,7 +96,7 @@ struct Wave50BridgeDateWalkerNodeAndEventTests {
 
   @Test func historicalBCEYearZeroEarlyCEAndDSTOffsetsMatchFoundation() {
     let cases: [(astroYear: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, zone: String, expected: Int?)] = [
-      // Audit F32 concrete reproducers: year 0, 44 BCE (-43), 1 CE, 99 CE in UTC.
+      // Boundary cases: year 0, 44 BCE (-43), 1 CE, 99 CE in UTC.
       (0, 1, 3, 0, 0, 0, "UTC", 0),
       (-43, 3, 15, 0, 0, 0, "UTC", 0),
       (1, 1, 3, 0, 0, 0, "UTC", 0),
@@ -138,7 +138,7 @@ struct Wave50BridgeDateWalkerNodeAndEventTests {
     #expect(loader.contains("const hour = rawHour === 24 ? 0 : rawHour;"))
   }
 
-  // MARK: - F33 & F34: Explicit Document TreeWalker, Invalid Handles & DOM Node Kinds
+  // MARK: - Explicit Document TreeWalker, Invalid Handles & DOM Node Kinds
 
   @Test func treeWalkerHandleValidationRejectsNegativeAndAcceptsNonNegativeHandles() {
     #expect(!TreeWalkerBridge.isValidHandle(-1))
@@ -159,7 +159,7 @@ struct Wave50BridgeDateWalkerNodeAndEventTests {
     let nodeTree = try Self.readRepoFile("web-apis/Sources/WebAPIs/NodeTree.swift")
     let documentSwift = try Self.readRepoFile("web-apis/Sources/WebAPIs/Document.swift")
 
-    // F33: Missing TreeWalker roots must return -1, never silently fall back to `document`.
+    // Missing TreeWalker roots must return -1, never silently fall back to `document`.
     #expect(!loader.contains("const root = getElement(rootId) ?? document;"))
     #expect(loader.contains("document_createTreeWalker(rootId, whatToShow)"))
     #expect(loader.contains("if (!root) return -1;"))
@@ -173,8 +173,8 @@ struct Wave50BridgeDateWalkerNodeAndEventTests {
     #expect(nodeTree.contains("guard id >= 0 else { return [] }"))
     #expect(nodeTree.contains("guard walker.isValid else { return [] }"))
 
-    // F34: `node_parentNode`, `node_firstChildNode`, `DOM.Text` from `createTextNode`,
-    // and Contract 4 alignment with `DOM+Node.swift` bridged subclasses.
+    // `node_parentNode`, `node_firstChildNode`, `DOM.Text` from `createTextNode`,
+    // and alignment with `DOM+Node.swift` bridged subclasses.
     let domNode = try Self.readRepoFile("web-builders/Sources/DOMBuilder/DOM+Node.swift")
     #expect(loader.contains("node_parentNode(nodeId)"))
     #expect(loader.contains("return node && node.parentNode ? registerElement(node.parentNode) : -1;"))
@@ -190,7 +190,7 @@ struct Wave50BridgeDateWalkerNodeAndEventTests {
     #expect(domNode.contains("open class CDATASection: Node"))
   }
 
-  // MARK: - F35: Separate Bridged Event Dispatch Handles vs Snapshotted Detail
+  // MARK: - Separate Bridged Event Dispatch Handles vs Snapshotted Detail
 
   @Test func ordinaryBridgedEventNeverExposesNumericDispatchHandleAsDetail() {
     let ordinary = Event(bridgedPayload: CallbackString("42"))
@@ -250,7 +250,7 @@ struct Wave50BridgeDateWalkerNodeAndEventTests {
     }
   }
 
-  // MARK: - F36: Unicode Case-Folding Bridge (Contract 5)
+  // MARK: - Unicode Case-Folding Bridge
 
   private static func simulateStringCaseFold(
     _ inPtr: UnsafePointer<CChar>, _ inLen: Int32,

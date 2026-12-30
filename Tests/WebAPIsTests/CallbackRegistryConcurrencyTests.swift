@@ -44,8 +44,8 @@ private final class LockedBox<Value: Sendable>: @unchecked Sendable {
 }
 
 @Suite(.serialized)
-struct Wave38CallbackRegistryConcurrencyTests {
-  // MARK: - Finding #9: Atomic one-shot invocation under concurrent racing tasks
+struct CallbackRegistryConcurrencyTests {
+  // MARK: - Atomic one-shot invocation under concurrent racing tasks
 
   @Test func concurrentOneShotInvocationsExecuteExactlyOnce() async {
     let callbackCount = 500
@@ -80,7 +80,7 @@ struct Wave38CallbackRegistryConcurrencyTests {
     }
   }
 
-  // MARK: - Finding #9: Concurrent registration and unregistration stress test
+  // MARK: - Concurrent registration and unregistration stress test
 
   @Test func concurrentRegistrationAndUnregistrationYieldsDistinctIDs() async {
     let workerCount = 8
@@ -132,7 +132,7 @@ struct Wave38CallbackRegistryConcurrencyTests {
     }
   }
 
-  // MARK: - Finding #9: Re-entrant one-shot invoke & register without deadlock or double fire
+  // MARK: - Re-entrant one-shot invoke & register without deadlock or double fire
 
   @Test func reentrantOneShotCallbackNeitherDeadlocksNorFiresTwice() {
     let outerInvocations = LockedCounter()

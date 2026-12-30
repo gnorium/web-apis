@@ -3,8 +3,8 @@ import Testing
 @testable import WebAPIs
 
 @Suite
-struct Wave21WebAPIsBridgeTests {
-  // MARK: - Finding #1: Three.js buffer capacity & traversal bounds validation
+struct WebAPIsBridgeTests {
+  // MARK: - Three.js buffer capacity & traversal bounds validation
 
   @Test func transformBufferCapacityRequiresAtLeastThreeDoubles() {
     #expect(!ThreeJSBridgeValidation.hasTransformCapacity(-1))
@@ -61,7 +61,7 @@ struct Wave21WebAPIsBridgeTests {
     }
   }
 
-  // MARK: - Finding #24: Growable string protocol for Three.js names & ElementFactory tag names
+  // MARK: - Growable string protocol for Three.js names & ElementFactory tag names
 
   /// Simulates `loader.js`'s `writeStringGrowable` protocol against a `CChar` buffer.
   private func simulateWriteStringGrowableCChar(
