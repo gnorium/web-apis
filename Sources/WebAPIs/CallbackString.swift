@@ -107,16 +107,11 @@ public struct CallbackString: Sendable {
     // Event properties (matching JavaScript event API)
     public var key: String {
       guard !isEmpty else { return "" }
-      var buffer = [CChar](repeating: 0, count: 256)
-      let written = withUTF8CString { ptr, count in
-        event_key(ptr, count, &buffer, 256)
+      return withUTF8CString { ptr, count in
+        EventBridgeStringReader.readCCharKey { buffer, capacity in
+          event_key(ptr, count, buffer, capacity)
+        }
       }
-      if written > 0 {
-        let clamped = min(Int(written), 256)
-        let bytes = buffer.prefix(clamped).map { UInt8(bitPattern: $0) }
-        return String(decoding: bytes, as: UTF8.self)
-      }
-      return ""
     }
 
     public func preventDefault() {
@@ -162,8 +157,9 @@ public struct CallbackString: Sendable {
           capacity = needed
           continue
         }
-        let clamped = min(Int(written), capacity)
-        let bytes = buffer.prefix(clamped).map { UInt8(bitPattern: $0) }
+        let count = Int(written)
+        guard count >= 0, count <= capacity else { return nil }
+        let bytes = buffer.prefix(count).map { UInt8(bitPattern: $0) }
         return String(decoding: bytes, as: UTF8.self)
       }
       return nil

@@ -1,3 +1,44 @@
+/// Checked grow-and-retry readers for browser event string properties (`event_key`,
+/// `event_getKey`, `event_pointerType`, `event_propertyName`), sharing the same
+/// negative-required-capacity protocol as `ThreeJSBridgeValidation`.
+internal enum EventBridgeStringReader {
+  static let initialKeyCapacity = 64
+  static let initialPointerTypeCapacity = 32
+  static let initialPropertyNameCapacity = 64
+
+  static func readUTF8Key(
+    initialCapacity: Int = initialKeyCapacity,
+    read: (UnsafeMutablePointer<UInt8>, Int32) -> Int32
+  ) -> String {
+    ThreeJSBridgeValidation.readGrowableUTF8String(
+      initialCapacity: initialCapacity, read: read)
+  }
+
+  static func readCCharKey(
+    initialCapacity: Int = initialKeyCapacity,
+    read: (UnsafeMutablePointer<CChar>, Int32) -> Int32
+  ) -> String {
+    ThreeJSBridgeValidation.readGrowableString(
+      initialCapacity: initialCapacity, read: read)
+  }
+
+  static func readPointerType(
+    initialCapacity: Int = initialPointerTypeCapacity,
+    read: (UnsafeMutablePointer<UInt8>, Int32) -> Int32
+  ) -> String {
+    ThreeJSBridgeValidation.readGrowableUTF8String(
+      initialCapacity: initialCapacity, read: read)
+  }
+
+  static func readPropertyName(
+    initialCapacity: Int = initialPropertyNameCapacity,
+    read: (UnsafeMutablePointer<UInt8>, Int32) -> Int32
+  ) -> String {
+    ThreeJSBridgeValidation.readGrowableUTF8String(
+      initialCapacity: initialCapacity, read: read)
+  }
+}
+
 #if SERVER
   import DOMBuilder
   import EmbeddedSwiftUtilities
@@ -659,28 +700,22 @@
 
     public var key: String {
       guard isBridged, !payload.isEmpty else { return "" }
-      var buffer = [UInt8](repeating: 0, count: 64)
-      let len = payload.withUTF8CString { ptr, count in
-        event_getKey(ptr, count, &buffer, 64)
+      return payload.withUTF8CString { ptr, count in
+        EventBridgeStringReader.readUTF8Key { buffer, capacity in
+          event_getKey(ptr, count, buffer, capacity)
+        }
       }
-      if len > 0 {
-        return String(decoding: buffer[0..<min(Int(len), 64)], as: UTF8.self)
-      }
-      return ""
     }
 
     /// `PointerEvent.pointerType`: "mouse", "pen" or "touch"; "" for any
     /// other event.
     public var pointerType: String {
       guard isBridged, !payload.isEmpty else { return "" }
-      var buffer = [UInt8](repeating: 0, count: 16)
-      let len = payload.withUTF8CString { ptr, count in
-        event_pointerType(ptr, count, &buffer, 16)
+      return payload.withUTF8CString { ptr, count in
+        EventBridgeStringReader.readPointerType { buffer, capacity in
+          event_pointerType(ptr, count, buffer, capacity)
+        }
       }
-      if len > 0 {
-        return String(decoding: buffer[0..<min(Int(len), 16)], as: UTF8.self)
-      }
-      return ""
     }
 
     /// `PointerEvent.pointerId`: the pointer that fired it, for
@@ -696,14 +731,11 @@
     /// ran, ended or was cancelled ("transform"); "" for any other event.
     public var propertyName: String {
       guard isBridged, !payload.isEmpty else { return "" }
-      var buffer = [UInt8](repeating: 0, count: 64)
-      let len = payload.withUTF8CString { ptr, count in
-        event_propertyName(ptr, count, &buffer, 64)
+      return payload.withUTF8CString { ptr, count in
+        EventBridgeStringReader.readPropertyName { buffer, capacity in
+          event_propertyName(ptr, count, buffer, capacity)
+        }
       }
-      if len > 0 {
-        return String(decoding: buffer[0..<min(Int(len), 64)], as: UTF8.self)
-      }
-      return ""
     }
 
     /// Returns the event target when it is a DOM `Element`, honoring synthetic

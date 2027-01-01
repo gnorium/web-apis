@@ -453,22 +453,8 @@ internal enum ThreeJSBridgeValidation {
     }
   }
 
-  @_extern(wasm, module: "env", name: "event_key")
-  private func js_getEventKey_raw(
-    _ eventPtr: UnsafePointer<CChar>, _ eventLen: Int32, _ buffer: UnsafeMutablePointer<CChar>,
-    _ bufferLen: Int32
-  ) -> Int32
-
   public func getEventKey(_ event: CallbackString) -> String {
-    var buffer = [CChar](repeating: 0, count: 256)
-    return event.withCString { ptr in
-      let len = js_getEventKey_raw(ptr, Int32(event.len), &buffer, 256)
-      if len > 0 {
-        let bytes = buffer.prefix(Int(len)).map { UInt8(bitPattern: $0) }
-        return String(decoding: bytes, as: UTF8.self)
-      }
-      return ""
-    }
+    event.key
   }
 
   // MARK: - Namespace-style API

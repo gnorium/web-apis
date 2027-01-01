@@ -357,16 +357,8 @@
     }
 
     public var inputValue: String {
-      var capacity = 256
-      while true {
-        var buffer = [UInt8](repeating: 0, count: capacity)
-        let len = element_getInputValue(Int32(id), &buffer, Int32(capacity))
-        if len < 0 {
-          capacity = Int(-len)
-          continue
-        }
-        guard len > 0 else { return "" }
-        return String(decoding: buffer[0..<Int(len)], as: UTF8.self)
+      ThreeJSBridgeValidation.readGrowableUTF8String(initialCapacity: 256) { buffer, capacity in
+        element_getInputValue(Int32(id), buffer, capacity)
       }
     }
 
