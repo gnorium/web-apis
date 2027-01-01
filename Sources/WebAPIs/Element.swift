@@ -188,9 +188,16 @@
     }
 
     /// `focus(options)`: `preventScroll` keeps the page where it is, and
-    /// `focusVisible` asks for the focus ring whatever moved focus.
+    /// `focusVisible` overrides the browser's focus-ring heuristic when set
+    /// (`nil` omits the option so keyboard focus rings remain visible).
     public func focus(_ options: DOM.FocusOptions) {
-      element_focusWithOptions(id, options.preventScroll ? 1 : 0, options.focusVisible ? 1 : 0)
+      let focusVisibleCode: Int32
+      if let focusVisible = options.focusVisible {
+        focusVisibleCode = focusVisible ? 1 : 0
+      } else {
+        focusVisibleCode = -1
+      }
+      element_focusWithOptions(id, options.preventScroll ? 1 : 0, focusVisibleCode)
     }
 
     public func click() {
@@ -510,7 +517,7 @@
     }
 
     public func appendChild(_ child: DOM.Element) {
-      element_appendChild(id, child.id)
+      (self as DOM.Node).appendChild(child as DOM.Node)
     }
 
     /// `Node.removeChild(child)`: detaches `child` from this element without
@@ -522,7 +529,7 @@
     }
 
     public func insertBefore(_ newChild: DOM.Element, _ reference: DOM.Element) {
-      element_insertBefore(id, newChild.id, reference.id)
+      (self as DOM.Node).insertBefore(newChild as DOM.Node, reference as DOM.Node)
     }
 
     /// `Element.replaceChildren(...nodes)`: every child node goes (text too)

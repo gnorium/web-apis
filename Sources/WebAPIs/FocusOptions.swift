@@ -5,9 +5,9 @@
     /// The dictionary `HTMLElement.focus()` takes.
     public struct FocusOptions: Sendable {
       public let preventScroll: Bool
-      public let focusVisible: Bool
+      public let focusVisible: Bool?
 
-      public init(preventScroll: Bool = false, focusVisible: Bool = false) {
+      public init(preventScroll: Bool = false, focusVisible: Bool? = nil) {
         self.preventScroll = preventScroll
         self.focusVisible = focusVisible
       }
