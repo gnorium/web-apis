@@ -190,6 +190,13 @@ public struct CallbackString: Sendable {
       }
     }
 
+    public var deltaMode: Int {
+      guard !isEmpty else { return 0 }
+      return Int(withUTF8CString { ptr, count in
+        event_deltaMode(ptr, count)
+      })
+    }
+
     public var relatedTarget: DOM.Element? {
       guard !isEmpty else { return nil }
       let targetID = withUTF8CString { ptr, count in

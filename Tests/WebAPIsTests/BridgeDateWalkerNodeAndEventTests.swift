@@ -337,4 +337,24 @@ struct BridgeDateWalkerNodeAndEventTests {
     #expect(windowSwift.contains("public func stringCaseFold(_ text: String) -> String"))
     #expect(windowSwift.contains("@_extern(wasm, module: \"env\", name: \"string_caseFold\")"))
   }
+
+  @Test func loaderJSWebAPIsAndArtifactCoreWireWheelDeltaMode() throws {
+    let loader = try Self.readRepoFile("gnorium-web/Public/loader.js")
+    let eventSwift = try Self.readRepoFile("web-apis/Sources/WebAPIs/Event.swift")
+    let callbackSwift = try Self.readRepoFile("web-apis/Sources/WebAPIs/CallbackString.swift")
+    let viewerZoomSwift = try Self.readRepoFile("artifact-core/Sources/ArtifactCore/Views/Components/ViewerZoom.swift")
+    let artifactViewSwift = try Self.readRepoFile("artifact-core/Sources/ArtifactCore/Views/Components/ArtifactView.swift")
+
+    #expect(loader.contains("event_deltaMode(evtPtr, evtLen)"))
+    #expect(loader.contains("evt && typeof evt.deltaMode === \"number\" ? (evt.deltaMode | 0) : 0"))
+
+    #expect(eventSwift.contains("public var deltaMode: Int"))
+    #expect(eventSwift.contains("@_extern(wasm, module: \"env\", name: \"event_deltaMode\")"))
+    #expect(callbackSwift.contains("public var deltaMode: Int"))
+    #expect(callbackSwift.contains("event_deltaMode(ptr, count)"))
+
+    #expect(viewerZoomSwift.contains("ViewerZoom.normalizedWheelDelta("))
+    #expect(viewerZoomSwift.contains("deltaMode: e.deltaMode"))
+    #expect(artifactViewSwift.contains("event.deltaY, deltaMode: event.deltaMode, viewportHeight: box.height"))
+  }
 }

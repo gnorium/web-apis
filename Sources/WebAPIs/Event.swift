@@ -808,6 +808,16 @@ internal enum EventBridgeStringReader {
       }
     }
 
+    /// `WheelEvent.deltaMode`: `0` = pixels (`DOM_DELTA_PIXEL`), `1` = lines
+    /// (`DOM_DELTA_LINE`), `2` = pages (`DOM_DELTA_PAGE`); `0` for any other
+    /// event.
+    public var deltaMode: Int {
+      guard isBridged, !payload.isEmpty else { return 0 }
+      return Int(payload.withUTF8CString { ptr, len in
+        event_deltaMode(ptr, len)
+      })
+    }
+
     /// WebKit's `GestureEvent.scale` (`gesturestart`, `gesturechange`,
     /// `gestureend`): a trackpad pinch's scale since it began, 1 at its
     /// start. Not a standard: Safari sends a pinch as these, not as the
@@ -961,4 +971,7 @@ internal enum EventBridgeStringReader {
 
   @_extern(wasm, module: "env", name: "event_deltaX")
   func event_deltaX(_ eventPtr: UnsafePointer<CChar>, _ eventLen: Int32) -> Double
+
+  @_extern(wasm, module: "env", name: "event_deltaMode")
+  func event_deltaMode(_ eventPtr: UnsafePointer<CChar>, _ eventLen: Int32) -> Int32
 #endif
